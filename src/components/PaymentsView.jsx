@@ -9,6 +9,7 @@ import { PROMO_DISCOUNT_TYPES, buildPromoPayload, promoSaveMessage } from '../ut
 import { useSubscription, createCheckoutSession, normalizePlanName } from '../hooks/useSubscription';
 import { SUBSCRIPTION_PLANS } from '../data/subscriptionPlans';
 import PromotionCheckout from './PromotionCheckout';
+import RecordPaymentForm from './RecordPaymentForm';
 
 const DEMO_PLANS = SUBSCRIPTION_PLANS;
 
@@ -173,6 +174,8 @@ export default function PaymentsView({ session, canManage = false }) {
   const [paymentError, setPaymentError] = useState('');
   const [transactions, setTransactions] = useState([]);
   const [refundRequests, setRefundRequests] = useState([]);
+  const [billingRevision, setBillingRevision] = useState(0);
+  const canRecordPayments = canManage && (subscription.roles ?? []).some((role) => role === 'super_admin' || role === 'finance');
 
   useEffect(() => {
     if (!supabase) return;
@@ -226,11 +229,11 @@ export default function PaymentsView({ session, canManage = false }) {
             amount_usd: plans.find((plan) => normalizePlanName(plan.name) === normalizePlanName(s.plan_name))?.price_usd ?? 0,
             started_at: s.created_at,
             current_period_end: s.current_period_end,
-            payment_method: s.payment_method ?? 'stripe',
+            payment_method: s.payment_method ?? s.provider ?? '—',
           })));
         }
       });
-  }, [canManage, session?.user?.id]);
+  }, [canManage, session?.user?.id, billingRevision]);
 
   async function requestRefund(transaction) {
     const reason = window.prompt('Why are you requesting a refund? Include relevant details (minimum 10 characters).');
@@ -1130,6 +1133,7 @@ export default function PaymentsView({ session, canManage = false }) {
       {canManage && tab === 'invoices' && (
         <div>
           {paymentMessage && <div style={{ padding: '10px 12px', background: '#e2f5f2', border: '1px solid #b7ded8', color: '#135f55', borderRadius: 8, marginBottom: 12, fontSize: '0.86rem' }}>{paymentMessage}</div>}
+          {canRecordPayments && supabase && <RecordPaymentForm plans={paidPlans} onRecorded={(message) => { setPaymentError(''); setPaymentMessage(message); setBillingRevision((value) => value + 1); }} />}
           {paymentError && <div style={{ padding: '10px 12px', background: '#fff1ed', border: '1px solid #f2b9ae', color: '#8a2c21', borderRadius: 8, marginBottom: 12, fontSize: '0.86rem' }}>{paymentError}</div>}
           <div style={{ overflowX: 'auto' }}>
             <table className="admin-table">

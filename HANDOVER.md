@@ -50,14 +50,13 @@ Applying a promo code works (tested). **Completing a payment does not**, as far 
 - **Hubtel:** deploy both functions (`npx supabase functions deploy hubtel-checkout` and `... hubtel-callback`), set `HUBTEL_CLIENT_ID`, `HUBTEL_CLIENT_SECRET`, `HUBTEL_MERCHANT_ID`, `HUBTEL_API_BASE_URL`, `HUBTEL_CALLBACK_URL` (`APP_URL` was set on 22 Sep), run one sandbox payment, then enable. See `PROMO_CODES_ADMIN_GUIDE.md`.
   - Before enabling: a paid result is accepted only if Hubtel returns `disputed=false` and `totalAmountRefunded=0`. This has not been checked against a real Hubtel response. Look for `hubtel_verification_unresolved` in the function logs.
 
-### Promo and Paystack fix (14 December 2026): not yet deployed
-Deploy in this order, so the live function never calls something that is missing:
-1. SQL editor: run `supabase/migrations/20261214000000_paystack_promo_checkout.sql`, then `npx supabase migration repair --status applied 20261214000000 --linked`.
-2. `npx supabase functions deploy create-paystack-order`, then `paystack-webhook`, `question-service` and `stripe-webhook` (keep `verify_jwt = false` on both webhooks).
-3. Set `PAYSTACK_SECRET_KEY` if it is still missing. In the Paystack dashboard set the webhook URL to `https://mcbfqgyosdklnzbagobp.supabase.co/functions/v1/paystack-webhook`.
-4. Push the site code, then test with a Paystack test key: one discounted payment and one 100% code.
+### Promo, Paystack and manual payments (14 December 2026): deployed
+Migrations `20261214000000` and `20261214010000`, the functions `create-paystack-order`, `paystack-webhook`, `question-service` and `stripe-webhook`, and the site code are live.
 
-Anyone who paid through Paystack before this was never activated automatically. Compare the Paystack dashboard with **Payments → Subscribers** and activate them by hand.
+Still to do:
+- Set `PAYSTACK_SECRET_KEY`, and in Paystack set the webhook URL to `https://mcbfqgyosdklnzbagobp.supabase.co/functions/v1/paystack-webhook`. While a **test** key is set on the live system, anyone can get real access with a pretend payment.
+- Test a 100% code and one paid checkout with real accounts. Neither has been confirmed on the live site.
+- Payments received outside the app: **Payments -> Invoices -> Record payment** (Super Admin or Finance).
 
 ## 5. Promo codes
 - Create them in **Payments → Promo Codes** (Super Admin only). Codes are generated automatically; only Percentage and Fixed USD types work. An expiry date includes that whole day.

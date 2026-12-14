@@ -127,6 +127,23 @@ test('legacy promo codes validate correctly through the full migration chain', {
     // a signed-in learner cannot check eligibility as somebody else
     const spoofed = await sql(`set test.uid='${LEARNER}'; set role authenticated; select public.validate_promo_code('NF-7K3M9Q','thirty_day',19,'${EXISTING}')::text;`, 'fresh');
     assert.match(spoofed, /already used/);
+
+    // ---- manual payments, under the real security rules and billing tables ----
+    const record = (who, reference, extra = {}) => sql(`set test.uid='${who}'; set role authenticated;
+      select public.admin_record_manual_payment('${extra.email ?? ' E@X.com '}',(select id from payment_plans where name='30-Day Pass' and is_active limit 1),
+      ${extra.amount ?? 215.46},'GHS','cash','${reference}',current_date)::text;`, 'fresh');
+    await assert.rejects(record(ADMIN, 'RCPT-1'), /Only a Super Admin or Finance/);
+    await assert.rejects(record(LEARNER, 'RCPT-1'), /Only a Super Admin or Finance/);
+    await assert.rejects(record(SUPER, 'RCPT-1', { email: 'nobody@x.com' }), /No single account/);
+    await assert.rejects(record(SUPER, 'RCPT-1', { amount: 0 }), /greater than zero/);
+    assert.match(await record(SUPER, 'RCPT-1'), /30-Day Pass/);
+    await assert.rejects(record(SUPER, ' rcpt-1 '), /already been recorded/);
+    // 10 days left on the same plan + 30 new days
+    assert.equal(await sql(`select round(extract(epoch from current_period_end-now())/86400) from subscriptions where provider='manual'`, 'fresh'), '40');
+    assert.equal(await sql(`select i.amount_usd::text||' '||t.currency||' '||t.amount::text from invoices i join billing_transactions t on t.invoice_id=i.id where t.provider='manual'`, 'fresh'), '19.00 GHS 215.46');
+    await sql(`insert into user_roles(user_id,role_id) select '${NEWBIE}',id from roles where name='finance';`, 'fresh');
+    assert.match(await record(NEWBIE, 'RCPT-2'), /30-Day Pass/);
+    assert.equal(await sql(`set test.uid='${NEWBIE}'; set role authenticated; select count(*)>0 from invoices where user_id='${EXISTING}';`, 'fresh'), 't', 'Finance can see invoices');
   } finally {
     if (container && /^[a-f0-9]{64}$/.test(container)) await docker(['stop', '--time', '1', container]);
   }

@@ -935,7 +935,7 @@ input, select, textarea { font: inherit; }
 .qm-editor-header strong { font-size: 1rem; }
 .qm-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
 .qm-form-row { display: grid; gap: 6px; margin-bottom: 14px; }
-.qm-form-row label { font-size: 0.82rem; font-weight: 700; color: #42585e; }
+.qm-form-row label, label.qm-form-row { font-size: 0.82rem; font-weight: 700; color: #42585e; }
 .qm-form-row select, .qm-form-row input { height: 38px; border-radius: 8px; border: 1px solid #dbe6e4; padding: 0 12px; background: #fff; width: 100%; font-size: 0.9rem; }
 .editor-textarea { width: 100%; border-radius: 10px; border: 1px solid #dbe6e4; padding: 10px 14px; font-size: 0.9rem; resize: vertical; line-height: 1.55; font-family: inherit; background: #fafcfb; box-sizing: border-box; }
 .editor-footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
