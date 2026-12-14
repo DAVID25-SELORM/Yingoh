@@ -17,3 +17,7 @@ verify_jwt = false
 [functions.hubtel-callback]
 # No callback amount/status is trusted; server-to-server verification is required.
 verify_jwt = false
+
+[functions.stripe-webhook]
+# Stripe cannot send a Supabase token; the handler checks the Stripe signature.
+verify_jwt = false
