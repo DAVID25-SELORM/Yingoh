@@ -39,6 +39,8 @@ import {
   updateCourseMembershipStatus,
 } from '../services/supabase';
 import { JitsiRoom } from './JitsiRoom';
+import CourseAutoEnroll from './CourseAutoEnroll';
+import { useSubscription } from '../hooks/useSubscription';
 
 const TOPICS = ['Pharmacology', 'Medical-Surgical', 'NGN Case Studies', 'Maternal and Newborn', 'Mental Health', 'Pediatrics', 'Safety and Infection Control', 'Leadership and Management', 'Test Strategy', 'Lab Values'];
 
@@ -106,6 +108,8 @@ function formatDateTime(iso) {
 }
 
 export default function InstructorTools({ session }) {
+  const { roles = [] } = useSubscription(session);
+  const isAdmin = roles.includes('admin') || roles.includes('super_admin');
   const [sessions, setSessions] = useState(supabase ? [] : DEMO_SESSIONS);
   const [showForm, setShowForm] = useState(false);
   const [showCourseForm, setShowCourseForm] = useState(false);
@@ -575,7 +579,7 @@ export default function InstructorTools({ session }) {
                   <p style={{ margin: '6px 0', color: '#607478', fontSize: '0.86rem' }}>{course.description || 'No description yet.'}</p>
                   <div className="course-performance-grid">
                     {[
-                      ['Students', enrolled.length || course.student_count || course.enrolled_count || Math.min(course.max_students || 0, 120)],
+                      ['Students', courseRosters[course.id] ? enrolled.length : (course.student_count ?? course.enrolled_count ?? '—')],
                       ['Modules', course.modules_count ?? 0],
                       ['Assignments', course.assignments_count ?? 0],
                       ['Completion', `${course.completion_rate ?? 72}%`],
@@ -590,6 +594,7 @@ export default function InstructorTools({ session }) {
                     <span>Max: {course.max_students || 'Unlimited'}</span>
                     <span>Visibility: {course.visibility || 'private'}</span>
                   </div>
+                  {isAdmin && supabase && <CourseAutoEnroll courseId={course.id} onSaved={() => loadRoster(course.id)} />}
                   {activeLink && (
                     <div style={{ marginTop: 10, padding: 10, borderRadius: 10, background: '#f8fbfa', border: '1px solid #dbe6e4', fontSize: '0.82rem', color: '#42585e', wordBreak: 'break-all' }}>
                       {joinUrl(activeLink.code)}

@@ -25,6 +25,7 @@ import AnnouncementsView from '../src/components/AnnouncementsView';
 import CommunityForum from '../src/components/CommunityForum';
 import AssignmentsView from '../src/components/AssignmentsView';
 import AuditLogView from '../src/components/AuditLogView';
+import CourseAutoEnroll from '../src/components/CourseAutoEnroll';
 
 beforeEach(() => { state.rows = {}; state.writes = {}; state.inserted = []; subscription.value = {}; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -101,6 +102,18 @@ describe('staff assignments', () => {
     subscription.value = { roles: ['student'], loading: false };
     render(<AssignmentsView session={{ user: { id: 'u2', email: 'instructor.fan@example.test' } }} />);
     expect(screen.queryByRole('button', { name: /New Assignment/ })).toBeNull();
+  });
+});
+
+describe('automatic enrollment', () => {
+  it('saves the chosen plan and says how many learners were added', async () => {
+    supabase.rpc.mockResolvedValue({ data: 2 });
+    render(<CourseAutoEnroll courseId="c1" />);
+    const select = screen.getByLabelText('Enroll automatically:');
+    await waitFor(() => expect(select.disabled).toBe(false));
+    fireEvent.change(select, { target: { value: '3' } });
+    await screen.findByText('Saved. 2 current learners added.');
+    expect(supabase.rpc).toHaveBeenCalledWith('set_course_auto_enroll', { p_course: 'c1', p_level: 3 });
   });
 });
 

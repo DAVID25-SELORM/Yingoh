@@ -157,6 +157,33 @@ test('legacy promo codes validate correctly through the full migration chain', {
     await member(LEARNER, `select public.record_video_view('00000000-0000-0000-0000-0000000000f2');`);
     assert.equal(await sql(`select view_count from video_lessons where id='00000000-0000-0000-0000-0000000000f2'`, 'fresh'), '1');
     await assert.rejects(sql(`set role anon; select public.record_video_view('00000000-0000-0000-0000-0000000000f2');`, 'fresh'), /permission denied/);
+
+    // ---- automatic enrollment and assignment notices ----
+    const COURSE = '00000000-0000-0000-0000-0000000000c1';
+    await sql(`insert into courses(id,title,course_code) values('${COURSE}','Adult Health','ADH-1');`, 'fresh');
+    const membership = (who) => sql(`select status from course_memberships where course_id='${COURSE}' and user_id='${who}'`, 'fresh');
+    const pay = (who, plan) => sql(`insert into subscriptions(user_id,plan_name,status,provider,current_period_end) values('${who}','${plan}','active','manual',now()+interval '90 days');`, 'fresh');
+    await assert.rejects(member(LEARNER, `select public.set_course_auto_enroll('${COURSE}',3);`), /Only an Admin/);
+    await pay(LEARNER, '180-Day Master Plan');
+    assert.equal(await membership(LEARNER), '', 'nothing happens until a course is chosen');
+    assert.match(await member(SUPER, `select public.set_course_auto_enroll('${COURSE}',3);`), /^[1-9]/);
+    assert.equal(await membership(LEARNER), 'enrolled', 'people already on the plan are added');
+    await sql(`delete from subscriptions where user_id='${EXISTING}';`, 'fresh');
+    await pay(EXISTING, '30-Day Pass');
+    assert.equal(await membership(EXISTING), '', 'a lower plan is not enrolled');
+    await pay(EXISTING, '365-Day Faculty Pass');
+    assert.equal(await membership(EXISTING), 'enrolled', 'buying a qualifying plan enrolls');
+    await sql(`update course_memberships set status='removed' where course_id='${COURSE}' and user_id='${EXISTING}';`, 'fresh');
+    await pay(EXISTING, '365-Day Faculty Pass');
+    assert.equal(await membership(EXISTING), 'removed', 'a removed student stays removed');
+
+    await sql(`insert into assignments(title,course_id,due_date,status) values('Triage','${COURSE}',now()+interval '1 day','open');`, 'fresh');
+    const notices = (title) => sql(`select count(*) from notifications where user_id='${LEARNER}' and title='${title}'`, 'fresh');
+    assert.equal(await notices('New assignment'), '1');
+    assert.equal(await sql(`select count(*) from notifications where user_id='${EXISTING}' and title='New assignment'`, 'fresh'), '0');
+    await sql(`select public.queue_assignment_reminders(); select public.queue_assignment_reminders();`, 'fresh');
+    assert.equal(await notices('Assignment due soon'), '1', 'reminded once only');
+    await assert.rejects(member(LEARNER, `select public.queue_assignment_reminders();`), /permission denied/);
   } finally {
     if (container && /^[a-f0-9]{64}$/.test(container)) await docker(['stop', '--time', '1', container]);
   }
