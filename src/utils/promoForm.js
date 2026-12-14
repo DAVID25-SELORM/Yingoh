@@ -78,6 +78,6 @@ export function buildPromoPayload(form, { userId = null, code } = {}) {
 export function promoSaveMessage(error) {
   const text = `${error?.code ?? ''} ${error?.message ?? ''}`.toLowerCase();
   if (text.includes('23505') || text.includes('duplicate') || text.includes('unique')) return 'A promo code with this name already exists. Choose another code or click Generate.';
-  if (text.includes('42501') || text.includes('row-level security') || text.includes('permission denied')) return 'Only a Super Admin can create or change these promo codes.';
+  if (text.includes('42501') || text.includes('row-level security') || text.includes('permission denied')) return 'Only an Admin or Super Admin can create or change these promo codes.';
   return 'The promo code could not be saved. Please try again.';
 }

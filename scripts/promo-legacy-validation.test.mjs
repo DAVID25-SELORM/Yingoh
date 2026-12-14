@@ -104,8 +104,17 @@ test('legacy promo codes validate correctly through the full migration chain', {
     // a code whose expiry is a plain date (as the form saves it) stops working at the START of that day
     await formInsert(SUPER, 'NF-DATED2', "'2026-12-31'");
     assert.equal((await sql(`select expires_at::text from promo_codes where code='NF-DATED2'`, 'fresh')).trim().startsWith('2026-12-31 00:00:00'), true);
-    // an ordinary admin (not super admin) is refused by the legacy security rule
-    await assert.rejects(formInsert(ADMIN, 'NF-ADMINX'), /row-level security|violates/i, 'the legacy table is writable by super admins only');
+    // an admin can create, see and switch codes, but only under their own name; learners still cannot
+    const adminInsert = (who, code, author = who) => sql(`set test.uid='${who}'; set role authenticated;
+      insert into promo_codes(code,name,discount_type,discount_value,created_by) values('${code}','${code}','percentage',100,'${author}') returning code;`, 'fresh');
+    assert.match(await adminInsert(ADMIN, 'NF-ADMINX'), /NF-ADMINX/);
+    await assert.rejects(adminInsert(ADMIN, 'NF-FORGED', SUPER), /row-level security/i);
+    await assert.rejects(adminInsert(LEARNER, 'NF-LEARNR'), /row-level security/i);
+    const asUser = (who, statement) => sql(`set test.uid='${who}'; set role authenticated; ${statement}`, 'fresh');
+    assert.equal(await asUser(ADMIN, `select count(*) from promo_codes where code in ('NF-7K3M9Q','NF-ADMINX');`), '2');
+    assert.equal(await asUser(ADMIN, `update promo_codes set is_active=false where code='NF-ADMINX' returning code;`), 'NF-ADMINX');
+    assert.equal(await asUser(LEARNER, `update promo_codes set is_active=true where code='NF-ADMINX' returning code;`), '');
+    assert.equal(await asUser(ADMIN, `delete from promo_codes where code='NF-ADMINX' returning code;`), '', 'admins cannot delete codes');
     // duplicates are rejected by the unique rule, in any case or spacing
     await assert.rejects(formInsert(SUPER, 'nf-7k3m9q'), /duplicate|unique/i);
 
