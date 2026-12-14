@@ -113,7 +113,7 @@ export function useSubscription(session) {
     questionLimit,
     periodEnd: access?.expires_at ?? sub?.current_period_end ?? null,
     loading,
-    canAccess: (requiredPlan) => planMeets(planName, requiredPlan),
+    canAccess: (requiredPlan) => hasAdminAccess || planMeets(planName, requiredPlan),
     can: (permission) => permissions.includes(permission),
   };
 }

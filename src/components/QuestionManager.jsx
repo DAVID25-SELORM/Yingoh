@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import './question-manager.css';
 import { supabase } from '../services/supabase';
+import { confirmSaved } from '../utils/confirmSaved';
 import { TOPICS } from '../data/topics';
 import { DEMO_QUESTIONS } from '../data/demoQuestions';
 import AnswerExplanation from './AnswerExplanation';
@@ -65,6 +66,7 @@ export default function QuestionManager() {
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState(null);
   const [saveErrors, setSaveErrors] = useState([]);
+  const [error, setError] = useState('');
   const [auditIssue, setAuditIssue] = useState('all');
   const [auditRows, setAuditRows] = useState([]);
   const [auditSummary, setAuditSummary] = useState(null);
@@ -194,7 +196,7 @@ export default function QuestionManager() {
     setPreview(fullQuestion);
   }
 
-  function closeEditor() { setEditing(null); setIsNew(false); setSaveErrors([]); }
+  function closeEditor() { setEditing(null); setIsNew(false); setSaveErrors([]); setError(''); }
 
   function updateEditing(field, value) {
     setEditing((prev) => ({ ...prev, [field]: value }));
@@ -287,6 +289,7 @@ export default function QuestionManager() {
       if (errors.length) { setSaveErrors(errors); return; }
     }
     setSaving(true);
+    setError('');
     const payload = {
       ...normalized,
       // Content edits always leave the live set. A reviewer must explicitly
@@ -299,13 +302,10 @@ export default function QuestionManager() {
     delete payload.id;
 
     if (supabase) {
-      if (isNew) {
-        const { data } = await supabase.from('questions').insert(payload).select().single();
-        if (data) setQuestions((prev) => [data, ...prev]);
-      } else {
-        const { data } = await supabase.from('questions').update(payload).eq('id', editing.id).select().single();
-        if (data) setQuestions((prev) => prev.map((q) => q.id === data.id ? data : q));
-      }
+      const table = supabase.from('questions');
+      const { error: failure } = await confirmSaved(isNew ? table.insert(payload) : table.update(payload).eq('id', editing.id), 'id');
+      // The editor stays open so nothing typed is lost.
+      if (failure) { setError(failure); setSaving(false); return; }
       clearQuestionCache();
       await loadCounts();
       await loadQuestions();
@@ -323,7 +323,9 @@ export default function QuestionManager() {
     if (q.status !== 'published') { await openEdit(q); return; }
     const newStatus = 'draft';
     if (supabase) {
-      await supabase.from('questions').update({ status: newStatus }).eq('id', q.id);
+      setError('');
+      const { error: failure } = await confirmSaved(supabase.from('questions').update({ status: newStatus }).eq('id', q.id), 'id');
+      if (failure) { setError(failure); return; }
       clearQuestionCache();
       await loadCounts();
       await loadQuestions();
@@ -347,7 +349,9 @@ export default function QuestionManager() {
   async function handleDelete(q) {
     if (!window.confirm('Delete this question? This cannot be undone.')) return;
     if (supabase) {
-      await supabase.from('questions').delete().eq('id', q.id);
+      setError('');
+      const { error: failure } = await confirmSaved(supabase.from('questions').delete().eq('id', q.id), 'id');
+      if (failure) { setError(failure); return; }
       clearQuestionCache();
       await loadCounts();
       await loadQuestions();
@@ -640,6 +644,8 @@ export default function QuestionManager() {
           </button>
         </div>
       </div>
+
+      {!editing && error && <p role="alert" className="save-error">{error}</p>}
 
       {(auditLoading || auditSummary || auditRows.length > 0) && (
         <div className="qm-editor" style={{ marginBottom: 18 }}>
@@ -1008,6 +1014,8 @@ export default function QuestionManager() {
               <ul>{saveErrors.map((error) => <li key={error}>{error}</li>)}</ul>
             </div>
           )}
+
+          {error && <p role="alert" className="save-error">{error}</p>}
 
           <div className="editor-footer">
             <button className="ghost-btn" onClick={closeEditor}>Cancel</button>

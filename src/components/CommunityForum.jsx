@@ -4,6 +4,7 @@ import {
   Pin, PlusCircle, Send, User,
 } from 'lucide-react';
 import { supabase } from '../services/supabase';
+import { confirmSaved } from '../utils/confirmSaved';
 
 const TOPICS = ['General', 'Pharmacology', 'Medical-Surgical', 'NGN Case Studies', 'Mental Health', 'Test Strategy', 'Maternal and Newborn', 'Pediatrics'];
 
@@ -49,6 +50,7 @@ export default function CommunityForum({ session }) {
   const [showNew, setShowNew] = useState(false);
   const [newThread, setNewThread] = useState({ title: '', content: '', topic: 'General' });
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!supabase) return;
@@ -71,6 +73,7 @@ export default function CommunityForum({ session }) {
   async function submitReply() {
     if (!replyText.trim()) return;
     setSubmitting(true);
+    setError('');
     const reply = {
       content: replyText.trim(),
       author_name: session?.user?.email?.split('@')[0] ?? 'You',
@@ -79,9 +82,10 @@ export default function CommunityForum({ session }) {
       id: `r${Date.now()}`,
     };
     if (supabase && session?.user?.id) {
-      const { data } = await supabase.from('forum_replies').insert({ thread_id: selected.id, author_id: session.user.id, content: replyText.trim() }).select().single();
-      if (data) reply.id = data.id;
-      await supabase.from('forum_threads').update({ reply_count: (selected.reply_count ?? 0) + 1, last_reply_at: new Date().toISOString() }).eq('id', selected.id);
+      // The database updates the thread's reply count.
+      const { row, error: failure } = await confirmSaved(supabase.from('forum_replies').insert({ thread_id: selected.id, author_id: session.user.id, content: replyText.trim() }), 'id');
+      if (failure) { setError(failure); setSubmitting(false); return; }
+      reply.id = row.id;
     }
     setReplies((prev) => ({ ...prev, [selected.id]: [...(prev[selected.id] ?? []), reply] }));
     setThreads((prev) => prev.map((t) => t.id === selected.id ? { ...t, reply_count: (t.reply_count ?? 0) + 1 } : t));
@@ -93,6 +97,7 @@ export default function CommunityForum({ session }) {
   async function createThread() {
     if (!newThread.title.trim() || !newThread.content.trim()) return;
     setSubmitting(true);
+    setError('');
     const thread = {
       ...newThread,
       id: `t${Date.now()}`,
@@ -102,8 +107,9 @@ export default function CommunityForum({ session }) {
       created_at: new Date().toISOString(),
     };
     if (supabase && session?.user?.id) {
-      const { data } = await supabase.from('forum_threads').insert({ title: newThread.title, content: newThread.content, topic: newThread.topic, author_id: session.user.id }).select().single();
-      if (data) thread.id = data.id;
+      const { row, error: failure } = await confirmSaved(supabase.from('forum_threads').insert({ title: newThread.title, content: newThread.content, topic: newThread.topic, author_id: session.user.id }), 'id');
+      if (failure) { setError(failure); setSubmitting(false); return; }
+      thread.id = row.id;
     }
     setThreads((prev) => [thread, ...prev]);
     setNewThread({ title: '', content: '', topic: 'General' });
@@ -152,6 +158,8 @@ export default function CommunityForum({ session }) {
           </div>
         </div>
 
+        {error && <p role="alert" className="save-error">{error}</p>}
+
         {/* Reply box */}
         <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #dbe6e4', padding: 16 }}>
           <textarea
@@ -180,6 +188,8 @@ export default function CommunityForum({ session }) {
         <button className="primary-btn" onClick={() => setShowNew(true)} disabled={!session}><PlusCircle size={15} /> New Thread</button>
       </div>
       {!session && <div style={{ padding: '10px 14px', background: '#fff6df', borderRadius: 8, color: '#875f08', marginBottom: 14, fontSize: '0.86rem' }}>Sign in to post threads and replies.</div>}
+
+      {error && <p role="alert" className="save-error">{error}</p>}
 
       {/* New thread form */}
       {showNew && (

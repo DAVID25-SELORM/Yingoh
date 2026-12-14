@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ClipboardCheck, PlusCircle, Upload, CheckCircle2, Clock, X, Send, FileText } from 'lucide-react';
 import { supabase } from '../services/supabase';
+import { confirmSaved } from '../utils/confirmSaved';
 
 const DEMO_ASSIGNMENTS = [
   { id: 'a1', title: 'Pharmacology Case Study — Beta Blockers', description: 'Answer 5 short-answer questions about metoprolol and atenolol: mechanism, nursing implications, contraindications, and patient teaching.', due_date: new Date(Date.now() + 86400000 * 3).toISOString(), max_score: 100, topic: 'Pharmacology', status: 'open', created_by: 'instructor@nursefaculty.org' },
@@ -26,6 +27,7 @@ export default function AssignmentsView({ session }) {
   const [selected, setSelected] = useState(null);
   const [submissionText, setSubmissionText] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [gradingId, setGradingId] = useState(null);
   const [gradeInput, setGradeInput] = useState({ score: '', feedback: '' });
@@ -49,14 +51,18 @@ export default function AssignmentsView({ session }) {
     setSubmitting(true);
     const payload = {
       assignment_id: selected.id,
+      // The database only accepts a submission that carries the learner's own account id.
+      user_id: session?.user?.id,
       user_email: userEmail ?? 'demo@student.com',
       content: submissionText.trim(),
       status: 'submitted',
       submitted_at: new Date().toISOString(),
     };
+    setError('');
     if (supabase) {
-      const { data } = await supabase.from('assignment_submissions').insert(payload).select().single();
-      if (data) setSubmissions((prev) => [data, ...prev]);
+      const { row, error: failure } = await confirmSaved(supabase.from('assignment_submissions').insert(payload));
+      if (failure) { setError(failure); setSubmitting(false); return; }
+      setSubmissions((prev) => [row, ...prev]);
     } else {
       setSubmissions((prev) => [{ ...payload, id: `s${Date.now()}`, score: null, feedback: null }, ...prev]);
     }
@@ -68,9 +74,11 @@ export default function AssignmentsView({ session }) {
   async function createAssignment() {
     if (!newAssignment.title || !newAssignment.due_date) return;
     const payload = { ...newAssignment, max_score: Number(newAssignment.max_score), status: 'open', created_by: userEmail ?? 'instructor', created_at: new Date().toISOString() };
+    setError('');
     if (supabase) {
-      const { data } = await supabase.from('assignments').insert(payload).select().single();
-      if (data) setAssignments((prev) => [...prev, data]);
+      const { row, error: failure } = await confirmSaved(supabase.from('assignments').insert(payload));
+      if (failure) { setError(failure); return; }
+      setAssignments((prev) => [...prev, row]);
     } else {
       setAssignments((prev) => [...prev, { ...payload, id: `a${Date.now()}` }]);
     }
@@ -82,7 +90,11 @@ export default function AssignmentsView({ session }) {
     const sub = submissions.find((s) => s.id === gradingId);
     if (!sub) return;
     const updates = { score: Number(gradeInput.score), feedback: gradeInput.feedback, status: 'graded' };
-    if (supabase) await supabase.from('assignment_submissions').update(updates).eq('id', gradingId);
+    setError('');
+    if (supabase) {
+      const { error: failure } = await confirmSaved(supabase.from('assignment_submissions').update(updates).eq('id', gradingId), 'id');
+      if (failure) { setError(failure); return; }
+    }
     setSubmissions((prev) => prev.map((s) => s.id === gradingId ? { ...s, ...updates } : s));
     setGradingId(null);
     setGradeInput({ score: '', feedback: '' });
@@ -95,7 +107,7 @@ export default function AssignmentsView({ session }) {
       <div className="section-title">
         <h2>Assignments</h2>
         {isInstructor && (
-          <button className="primary-btn" onClick={() => setShowCreate(true)}>
+          <button className="primary-btn" onClick={() => { setError(''); setShowCreate(true); }}>
             <PlusCircle size={15} /> New Assignment
           </button>
         )}
@@ -161,6 +173,7 @@ export default function AssignmentsView({ session }) {
               <input type="number" min="1" value={newAssignment.max_score} onChange={(e) => setNewAssignment((p) => ({ ...p, max_score: e.target.value }))} style={{ height: 38, borderRadius: 8, border: '1px solid #dbe6e4', padding: '0 12px' }} />
             </div>
           </div>
+          {error && <p role="alert" className="save-error">{error}</p>}
           <div className="editor-footer">
             <button className="ghost-btn" onClick={() => setShowCreate(false)}>Cancel</button>
             <button className="primary-btn" onClick={createAssignment} disabled={!newAssignment.title || !newAssignment.due_date}>Create Assignment</button>
@@ -182,6 +195,7 @@ export default function AssignmentsView({ session }) {
             <div style={{ padding: '12px 14px', background: '#f8fafb', borderRadius: 10, fontSize: '0.86rem', color: '#42585e', lineHeight: 1.6, marginBottom: 16 }}>{selected.description}</div>
             <label style={{ fontWeight: 600, fontSize: '0.9rem', color: '#17212f', display: 'block', marginBottom: 8 }}>Your Submission</label>
             <textarea className="editor-textarea" rows={8} value={submissionText} onChange={(e) => setSubmissionText(e.target.value)} placeholder="Type your answer here…" />
+            {error && <p role="alert" className="save-error">{error}</p>}
             <div className="editor-footer" style={{ marginTop: 14 }}>
               <button className="ghost-btn" onClick={() => setSelected(null)}>Cancel</button>
               <button className="primary-btn" onClick={submitAssignment} disabled={submitting || !submissionText.trim()}>
@@ -216,6 +230,7 @@ export default function AssignmentsView({ session }) {
                     <label>Feedback</label>
                     <textarea className="editor-textarea" rows={4} value={gradeInput.feedback} onChange={(e) => setGradeInput((p) => ({ ...p, feedback: e.target.value }))} placeholder="Write feedback for the student…" />
                   </div>
+                  {error && <p role="alert" className="save-error">{error}</p>}
                   <div className="editor-footer" style={{ marginTop: 14 }}>
                     <button className="ghost-btn" onClick={() => setGradingId(null)}>Cancel</button>
                     <button className="primary-btn" onClick={saveGrade} disabled={gradeInput.score === ''}>Save Grade</button>
@@ -252,7 +267,7 @@ export default function AssignmentsView({ session }) {
                         {mySubmission.status === 'graded' ? `Graded: ${mySubmission.score}/${a.max_score}` : 'Submitted'}
                       </span>
                     ) : !past && !isInstructor && (
-                      <button className="primary-btn" style={{ fontSize: '0.82rem', padding: '6px 14px' }} onClick={() => setSelected(a)}>
+                      <button className="primary-btn" style={{ fontSize: '0.82rem', padding: '6px 14px' }} onClick={() => { setError(''); setSelected(a); }}>
                         <Upload size={13} /> Submit
                       </button>
                     )}
@@ -294,7 +309,7 @@ export default function AssignmentsView({ session }) {
                     <td><span className={`status-badge ${sub.status === 'graded' ? 'status-paid' : 'status-pending'}`}>{sub.status}</span></td>
                     <td>{sub.score !== null ? <strong style={{ color: '#29b7a3' }}>{sub.score}/{asgn?.max_score ?? '?'}</strong> : <span style={{ color: '#8a999c' }}>—</span>}</td>
                     <td>
-                      <button className="primary-btn" style={{ fontSize: '0.78rem', padding: '4px 12px' }} onClick={() => { setGradingId(sub.id); setGradeInput({ score: sub.score ?? '', feedback: sub.feedback ?? '' }); }}>
+                      <button className="primary-btn" style={{ fontSize: '0.78rem', padding: '4px 12px' }} onClick={() => { setError(''); setGradingId(sub.id); setGradeInput({ score: sub.score ?? '', feedback: sub.feedback ?? '' }); }}>
                         <CheckCircle2 size={12} /> {sub.status === 'graded' ? 'Re-grade' : 'Grade'}
                       </button>
                     </td>

@@ -171,7 +171,7 @@ function getPlanTasks(plan) {
 }
 
 export default function QuestionBankView({ session }) {
-  const { planLabel, questionLimit, hasAdminAccess, loading: subscriptionLoading } = useSubscription(session);
+  const { planLabel, questionLimit, loading: subscriptionLoading } = useSubscription(session);
   const [questions, setQuestions] = useState([]);
   const [filtered, setFiltered] = useState([]);
   const [index, setIndex] = useState(0);
@@ -200,10 +200,8 @@ export default function QuestionBankView({ session }) {
     if (subscriptionLoading) return;
     async function load() {
       setLoading(true);
-      const { data } = await getQuestions({
-        limit: questionLimit,
-        includeUnpublished: hasAdminAccess,
-      });
+      // Practice only ever uses published questions, for admins too.
+      const { data } = await getQuestions({ limit: questionLimit });
       const fallbackLimit = Number.isFinite(questionLimit) ? questionLimit : DEMO_QUESTIONS.length;
       const sourceQuestions = supabase ? (data ?? []) : DEMO_QUESTIONS.slice(0, fallbackLimit);
       const qs = sourceQuestions.filter(isLearnerReadyQuestion);
@@ -215,7 +213,7 @@ export default function QuestionBankView({ session }) {
       setLoading(false);
     }
     load();
-  }, [userId, questionLimit, hasAdminAccess, subscriptionLoading]);
+  }, [userId, questionLimit, subscriptionLoading]);
 
   useEffect(() => {
     let qs = questions;

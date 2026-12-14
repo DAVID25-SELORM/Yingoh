@@ -31,12 +31,25 @@ export default function AuditLogView({ session }) {
   const [search, setSearch] = useState('');
   const [filterAction, setFilterAction] = useState('all');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   async function fetchLogs() {
     if (!supabase) return;
     setLoading(true);
-    const { data } = await supabase.from('audit_logs').select('*').order('created_at', { ascending: false }).limit(200);
-    if (data?.length) setLogs(data);
+    setError('');
+    // Account changes are written to audit_logs; payments, access and roles to admin_audit_logs.
+    const newest = (table) => supabase.from(table).select('*').order('created_at', { ascending: false }).limit(200);
+    const [account, admin] = await Promise.all([newest('audit_logs'), newest('admin_audit_logs')]);
+    const actorIds = [...new Set((admin.data ?? []).map((row) => row.admin_id).filter(Boolean))];
+    const { data: actors } = actorIds.length ? await supabase.from('profiles').select('id, email').in('id', actorIds) : { data: [] };
+    const emails = new Map((actors ?? []).map((actor) => [actor.id, actor.email]));
+    const adminRows = (admin.data ?? []).map((row) => ({
+      id: row.id, created_at: row.created_at, action: row.action,
+      user_id: row.admin_id, user_email: emails.get(row.admin_id) ?? (row.admin_id ? undefined : 'system'),
+      entity_type: row.target_table, entity_id: row.target_id, metadata: row.details,
+    }));
+    if (account.error || admin.error) setError('Some audit events could not be loaded.');
+    setLogs([...(account.data ?? []), ...adminRows].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 200));
     setLoading(false);
   }
 
@@ -61,6 +74,8 @@ export default function AuditLogView({ session }) {
           <RefreshCw size={15} /> Refresh
         </button>
       </div>
+
+      {error && <p role="alert" className="save-error">{error}</p>}
 
       {/* Stats */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 18, flexWrap: 'wrap' }}>

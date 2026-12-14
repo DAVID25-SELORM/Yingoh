@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Edit3, Eye, EyeOff, FilePlus, Save, Star, Trash2, X } from 'lucide-react';
 import { supabase } from '../services/supabase';
+import { confirmSaved } from '../utils/confirmSaved';
 
 const TOPICS = ['Pharmacology', 'NGN Case Studies', 'Test Strategy', 'Medical-Surgical', 'Mental Health', 'Maternal and Newborn', 'Pediatrics', 'Safety and Infection Control', 'Leadership and Management'];
 
@@ -20,6 +21,7 @@ export default function VideoManager({ session }) {
   const [editing, setEditing] = useState(null);
   const [isNew, setIsNew] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!supabase) return;
@@ -36,14 +38,12 @@ export default function VideoManager({ session }) {
     const payload = { ...editing, is_published: publish !== undefined ? publish : editing.is_published, duration_mins: editing.duration_mins ? Number(editing.duration_mins) : null, sort_order: editing.sort_order ? Number(editing.sort_order) : 0 };
     delete payload.id;
 
+    setError('');
     if (supabase) {
-      if (isNew) {
-        const { data } = await supabase.from('video_lessons').insert(payload).select().single();
-        if (data) setVideos((p) => [...p, data]);
-      } else {
-        const { data } = await supabase.from('video_lessons').update(payload).eq('id', editing.id).select().single();
-        if (data) setVideos((p) => p.map((v) => v.id === data.id ? data : v));
-      }
+      const table = supabase.from('video_lessons');
+      const { row, error: failure } = await confirmSaved(isNew ? table.insert(payload) : table.update(payload).eq('id', editing.id));
+      if (failure) { setError(failure); setSaving(false); return; }
+      setVideos((p) => isNew ? [...p, row] : p.map((v) => v.id === row.id ? row : v));
     } else {
       const v = { ...payload, id: editing.id ?? `v${Date.now()}` };
       setVideos((p) => isNew ? [...p, v] : p.map((x) => x.id === v.id ? v : x));
@@ -54,13 +54,21 @@ export default function VideoManager({ session }) {
 
   async function togglePublish(v) {
     const next = !v.is_published;
-    if (supabase) await supabase.from('video_lessons').update({ is_published: next }).eq('id', v.id);
+    setError('');
+    if (supabase) {
+      const { error: failure } = await confirmSaved(supabase.from('video_lessons').update({ is_published: next }).eq('id', v.id), 'id');
+      if (failure) { setError(failure); return; }
+    }
     setVideos((p) => p.map((x) => x.id === v.id ? { ...x, is_published: next } : x));
   }
 
   async function del(v) {
     if (!window.confirm('Delete this video lesson?')) return;
-    if (supabase) await supabase.from('video_lessons').delete().eq('id', v.id);
+    setError('');
+    if (supabase) {
+      const { error: failure } = await confirmSaved(supabase.from('video_lessons').delete().eq('id', v.id), 'id');
+      if (failure) { setError(failure); return; }
+    }
     setVideos((p) => p.filter((x) => x.id !== v.id));
   }
 
@@ -79,6 +87,8 @@ export default function VideoManager({ session }) {
           </div>
         ))}
       </div>
+
+      {error && <p role="alert" className="save-error">{error}</p>}
 
       {/* Editor */}
       {editing && (

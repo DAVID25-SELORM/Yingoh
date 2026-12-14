@@ -44,7 +44,7 @@ export default function VideoLearning({ session, onNavigate }) {
     setPlaying(v);
     if (supabase && session?.user?.id) {
       await supabase.from('video_progress').upsert({ user_id: session.user.id, video_id: v.id, last_watched_at: new Date().toISOString() }, { onConflict: 'user_id,video_id' });
-      await supabase.from('video_lessons').update({ view_count: (v.view_count ?? 0) + 1 }).eq('id', v.id);
+      await supabase.rpc('record_video_view', { p_video: v.id });
     }
   }
 

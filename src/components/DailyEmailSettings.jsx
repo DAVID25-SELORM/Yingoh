@@ -23,7 +23,7 @@ export default function DailyEmailSettings({ session }) {
     } catch { setError('Could not save preferences. Check the time and timezone and try again.'); }
     finally { setBusy(false); }
   }
-  return <section className="content-band"><h2>Daily NCLEX Question</h2><p>Receive one practice question each day with an active paid subscription. Security and account emails are unaffected.</p>
+  return <section className="content-band"><h2>Daily NCLEX Question</h2><p>Receive one practice question each day. Depending on current settings, this may require an active paid plan. Security and account emails are unaffected.</p>
     {error && <p role="alert">{error}</p>}{message && <p role="status">{message}</p>}
     {!preference ? !error && <p role="status">Loading email preferences…</p> : <form onSubmit={save} style={{ display: 'grid', gap: 16, maxWidth: 440 }}>
       <label><input type="checkbox" checked={preference.daily_question_enabled} onChange={e => setPreference({ ...preference, daily_question_enabled: e.target.checked })} /> Daily question emails enabled</label>

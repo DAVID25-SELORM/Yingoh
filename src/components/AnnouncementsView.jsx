@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, Edit3, PlusCircle, Trash2, X } from 'lucide-react';
 import { supabase } from '../services/supabase';
+import { confirmSaved } from '../utils/confirmSaved';
 
 const DEMO_ANNOUNCEMENTS = [
   { id: 'a1', title: 'Welcome to NurseFaculty!', content: 'Start your NCLEX journey with our adaptive question bank, clinical judgment practice, study coaching, and spaced-repetition flashcards.', audience: 'all', is_active: true, created_at: new Date(Date.now() - 86400000 * 7).toISOString() },
@@ -19,6 +20,7 @@ export default function AnnouncementsView() {
   const [form, setForm] = useState(EMPTY);
   const [editingId, setEditingId] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!supabase) return;
@@ -40,14 +42,12 @@ export default function AnnouncementsView() {
     setSaving(true);
     const payload = { title: form.title.trim(), content: form.content.trim(), audience: form.audience, is_active: true };
 
+    setError('');
     if (supabase) {
-      if (editingId) {
-        const { data } = await supabase.from('announcements').update(payload).eq('id', editingId).select().single();
-        if (data) setAnnouncements((prev) => prev.map((a) => a.id === editingId ? data : a));
-      } else {
-        const { data } = await supabase.from('announcements').insert(payload).select().single();
-        if (data) setAnnouncements((prev) => [data, ...prev]);
-      }
+      const table = supabase.from('announcements');
+      const { row, error: failure } = await confirmSaved(editingId ? table.update(payload).eq('id', editingId) : table.insert(payload));
+      if (failure) { setError(failure); setSaving(false); return; }
+      setAnnouncements((prev) => editingId ? prev.map((a) => a.id === editingId ? row : a) : [row, ...prev]);
     } else {
       if (editingId) {
         setAnnouncements((prev) => prev.map((a) => a.id === editingId ? { ...a, ...payload } : a));
@@ -61,13 +61,21 @@ export default function AnnouncementsView() {
 
   async function toggle(a) {
     const newVal = !a.is_active;
-    if (supabase) await supabase.from('announcements').update({ is_active: newVal }).eq('id', a.id);
+    setError('');
+    if (supabase) {
+      const { error: failure } = await confirmSaved(supabase.from('announcements').update({ is_active: newVal }).eq('id', a.id), 'id');
+      if (failure) { setError(failure); return; }
+    }
     setAnnouncements((prev) => prev.map((x) => x.id === a.id ? { ...x, is_active: newVal } : x));
   }
 
   async function remove(a) {
     if (!window.confirm('Delete this announcement?')) return;
-    if (supabase) await supabase.from('announcements').delete().eq('id', a.id);
+    setError('');
+    if (supabase) {
+      const { error: failure } = await confirmSaved(supabase.from('announcements').delete().eq('id', a.id), 'id');
+      if (failure) { setError(failure); return; }
+    }
     setAnnouncements((prev) => prev.filter((x) => x.id !== a.id));
   }
 
@@ -79,6 +87,8 @@ export default function AnnouncementsView() {
           <PlusCircle size={15} /> New Announcement
         </button>
       </div>
+
+      {error && <p role="alert" className="save-error">{error}</p>}
 
       {/* Form */}
       {showForm && (

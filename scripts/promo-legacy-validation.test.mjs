@@ -144,6 +144,19 @@ test('legacy promo codes validate correctly through the full migration chain', {
     await sql(`insert into user_roles(user_id,role_id) select '${NEWBIE}',id from roles where name='finance';`, 'fresh');
     assert.match(await record(NEWBIE, 'RCPT-2'), /30-Day Pass/);
     assert.equal(await sql(`set test.uid='${NEWBIE}'; set role authenticated; select count(*)>0 from invoices where user_id='${EXISTING}';`, 'fresh'), 't', 'Finance can see invoices');
+
+    // ---- reply and view counts, saved by the database for ordinary members ----
+    const member = (who, statement) => sql(`set test.uid='${who}'; set role authenticated; ${statement}`, 'fresh');
+    await sql(`insert into forum_threads(id,title,content,author_id) values('00000000-0000-0000-0000-0000000000f1','t','c','${SUPER}');
+      insert into video_lessons(id,title,topic,video_url,is_published) values('00000000-0000-0000-0000-0000000000f2','v','Pharmacology','https://x',true);`, 'fresh');
+    const replies = () => sql(`select reply_count from forum_threads where id='00000000-0000-0000-0000-0000000000f1'`, 'fresh');
+    await member(LEARNER, `insert into forum_replies(thread_id,author_id,content) values('00000000-0000-0000-0000-0000000000f1','${LEARNER}','hi');`);
+    assert.equal(await replies(), '1', 'a reply to another person\'s thread is counted');
+    await sql(`delete from forum_replies where thread_id='00000000-0000-0000-0000-0000000000f1';`, 'fresh');
+    assert.equal(await replies(), '0');
+    await member(LEARNER, `select public.record_video_view('00000000-0000-0000-0000-0000000000f2');`);
+    assert.equal(await sql(`select view_count from video_lessons where id='00000000-0000-0000-0000-0000000000f2'`, 'fresh'), '1');
+    await assert.rejects(sql(`set role anon; select public.record_video_view('00000000-0000-0000-0000-0000000000f2');`, 'fresh'), /permission denied/);
   } finally {
     if (container && /^[a-f0-9]{64}$/.test(container)) await docker(['stop', '--time', '1', container]);
   }

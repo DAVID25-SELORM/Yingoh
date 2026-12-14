@@ -150,7 +150,7 @@ export default function StudyPlannerView({ session }) {
     <section className="content-band">
       <div className="section-title"><h2>Dynamic Study Planner</h2><CalendarDays size={22} /></div>
       <p style={{ color: '#5b6d72', marginTop: 0 }}>
-        Set your exam date and daily goal. Your {subscription.entitlements.plannerDays}-day planning window auto-adjusts based on weak areas detected from your practice history.
+        Set your exam date and daily goal. {subscription.hasAdminAccess ? 'Your planning window has no end date and' : `Your ${subscription.entitlements.plannerDays}-day planning window`} auto-adjusts based on weak areas detected from your practice history.
       </p>
 
       {/* Setup */}

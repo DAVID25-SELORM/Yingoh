@@ -51,15 +51,6 @@ const INSTITUTION_PLANS = [
   { id: 'hospital_training', name: 'Hospital Training', audience: 'Hospitals', seats: 250, price: 999, term: 'annual', color: '#dc6b2f', features: ['Staff training seats', 'Compliance tracking', 'Continuing education reports', 'Department dashboards', 'Certificate verification', 'Finance reports'] },
 ];
 
-const ENTERPRISE_LICENSES = [
-  { label: 'Seats purchased', value: '500' },
-  { label: 'Seats assigned', value: '318' },
-  { label: 'Seats remaining', value: '182' },
-  { label: 'AI usage', value: '42%' },
-  { label: 'Certificates issued', value: '2,135' },
-  { label: 'Storage used', value: '58%' },
-];
-
 const FEATURE_MATRIX = [
   ['Question bank', '150', '2,000+', '7,000+', '7,000+', '7,000+'],
   ['Mock / CAT exams', '1', '5', 'Unlimited', 'Unlimited', 'Unlimited'],
@@ -776,14 +767,7 @@ export default function PaymentsView({ session, canManage = false }) {
             </div>
             <BriefcaseBusiness size={24} />
           </div>
-          <div className="enterprise-grid">
-            {ENTERPRISE_LICENSES.map((item) => (
-              <div key={item.label} className="enterprise-stat">
-                <span>{item.label}</span>
-                <strong>{item.value}</strong>
-              </div>
-            ))}
-          </div>
+          <p style={{ color: '#607478' }}>Seat, usage and certificate figures are not connected to live data yet, so none are shown.</p>
           <div className="license-workflow">
             {['Buy seats', 'Invite learners', 'Assign licenses', 'Track usage', 'Export reports'].map((step, index) => (
               <div key={step}>
@@ -935,7 +919,7 @@ export default function PaymentsView({ session, canManage = false }) {
           return matchSearch && matchPlan && matchStatus;
         });
         const activeCount = subscribers.filter((s) => s.status === 'active').length;
-        const mrr = subscribers.filter((s) => s.status === 'active').reduce((sum, s) => sum + Number(s.amount_usd ?? 0), 0);
+        const activeValue = subscribers.filter((s) => s.status === 'active').reduce((sum, s) => sum + Number(s.amount_usd ?? 0), 0);
 
         return (
           <div>
@@ -943,7 +927,7 @@ export default function PaymentsView({ session, canManage = false }) {
             <div style={{ display: 'flex', gap: 12, marginBottom: 18, flexWrap: 'wrap' }}>
               {[
                 { label: 'Active', value: activeCount, color: '#29b7a3' },
-                { label: 'MRR', value: `$${mrr.toFixed(2)}`, color: '#2b8a7d' },
+                { label: 'Active plan value', value: `$${activeValue.toFixed(2)}`, color: '#2b8a7d' },
                 { label: 'Cancelled', value: subscribers.filter((s) => s.status === 'cancelled').length, color: '#8a2c21' },
                 { label: 'Past Due', value: subscribers.filter((s) => s.status === 'past_due').length, color: '#e3a72f' },
               ].map((s) => (
@@ -1111,8 +1095,8 @@ export default function PaymentsView({ session, canManage = false }) {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
               {[
                 ['Student self-signup', 'Learners create an account, confirm their email, and receive student access only.'],
-                ['Paid course unlock', 'Stripe or Paystack webhooks activate paid subscriptions automatically after successful payment.'],
-                ['Manual/offline payment', 'Finance or admin reviews pending invoices, confirms payment, then activates the subscription.'],
+                ['Paid course unlock', 'A successful Paystack payment activates the subscription automatically.'],
+                ['Manual/offline payment', 'A Super Admin or Finance records the payment under Invoices, which activates the subscription.'],
                 ['Staff access', 'Instructors, finance, content reviewers, admins, and super admins are invited or assigned by an admin.'],
               ].map(([title, body]) => (
                 <div key={title} className="stat-card" style={{ textAlign: 'left' }}>
