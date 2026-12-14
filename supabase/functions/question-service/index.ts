@@ -88,7 +88,8 @@ Deno.serve(async(req)=>{
       if(!exam||!Array.isArray(exam.question_ids)||!exam.question_ids.includes(questionId))return json(req,403,{error:'This question is not part of the active exam.'});
       const {data:prior}=await service.from('exam_session_answers').select('id').eq('session_id',exam.id).eq('question_id',questionId).maybeSingle();
       if(prior)return json(req,409,{error:'This exam answer was already submitted.'});
-      await service.from('exam_session_answers').insert({session_id:exam.id,question_id:questionId,answer:body.answer,is_correct:isCorrect,time_taken_seconds:Math.max(0,Number(body.timeTakenSeconds)||0)});
+      const {error:saveError}=await service.from('exam_session_answers').insert({session_id:exam.id,question_id:questionId,answer:body.answer,is_correct:isCorrect,time_taken_seconds:Math.max(0,Number(body.timeTakenSeconds)||0)});
+      if(saveError){console.error('exam answer save failed',{code:saveError.code});return json(req,500,{error:'Your answer was not saved. Please try again.'});}
     }else{
       await service.from('attempts').insert({user_id:auth.user.id,question_id:questionId,answer:body.answer,is_correct:isCorrect});
     }

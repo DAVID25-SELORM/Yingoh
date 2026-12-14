@@ -114,11 +114,12 @@ export default function PaymentsView({ session, canManage = false }) {
       setCustomerNotice({ type: 'info', message: 'Sign in when you are ready to continue with payment.' });
       return;
     }
+    // With cards switched off this only opens the quote; consent is collected there.
+    if (!CARD_GATEWAY_ENABLED) return;
     if (!legalAccepted) {
       setCustomerNotice({ type: 'error', message: 'Accept the Terms & Conditions and acknowledge the Refund Policy before checkout.' });
       return;
     }
-    if (!CARD_GATEWAY_ENABLED) return;
     const planName = plan.name;
     setCheckingOut(planName);
     const { error: acceptanceError } = await recordLegalAcceptance('checkout');
@@ -289,6 +290,26 @@ export default function PaymentsView({ session, canManage = false }) {
   const mobileMoneyDiscountUsd = Number(activePromoForMobileMoney?.discount_amount_usd ?? 0);
   const mobileMoneyFinalUsd = Number(activePromoForMobileMoney?.final_amount_usd ?? mobileMoneyBaseUsd);
 
+  const freeWithPromo = Boolean(activePromoForMobileMoney) && mobileMoneyFinalUsd <= 0;
+
+  // Paystack sends the learner back with ?reference=…; confirm it and unlock the plan.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const reference = params.get('reference');
+    if (!supabase || !session?.user?.id || params.get('checkout') !== 'paystack' || !reference) return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+    setCustomerNotice({ type: 'info', message: 'Confirming your payment…' });
+    supabase.functions.invoke('create-paystack-order', { body: { action: 'verify', reference } })
+      .then(({ data, error }) => {
+        if (!error && data?.state === 'paid') {
+          setCustomerNotice({ type: 'info', message: 'Payment confirmed. Your plan is now active.' });
+          window.dispatchEvent(new Event('focus'));
+        } else {
+          setCustomerNotice({ type: 'error', message: `We could not confirm this payment yet. Do not pay again; contact support with reference ${reference}.` });
+        }
+      });
+  }, [session?.user?.id]);
+
   useEffect(() => {
     if (appliedPromo && appliedPromo.plan_key !== mmPlan && !selectedQuote) {
       setAppliedPromo(null);
@@ -307,7 +328,7 @@ export default function PaymentsView({ session, canManage = false }) {
     if (appliesTo.length && !appliesTo.includes(planKeyValue)) return { valid: false, reason: 'Promo code is not valid for this subscription plan.' };
     const type = promo.discount_type ?? 'percentage';
     const value = Number(promo.discount_value ?? promo.discount_amount ?? promo.discount_pct ?? 0);
-    const discount = type === 'percentage' ? Math.round((amountUsd * Math.min(value, 100)) * 100) / 100
+    const discount = type === 'percentage' ? Math.round(amountUsd * Math.min(value, 100)) / 100
       : type === 'fixed_amount' ? Math.min(amountUsd, value)
       : 0;
     return {
@@ -442,7 +463,7 @@ export default function PaymentsView({ session, canManage = false }) {
       setCustomerNotice({ type: 'info', message: 'Sign in before starting a payment.' });
       return;
     }
-    if (!mmPhone.trim()) {
+    if (!freeWithPromo && !mmPhone.trim()) {
       setCustomerNotice({ type: 'error', message: 'Enter the Mobile Money number that will authorize this payment.' });
       return;
     }
@@ -459,12 +480,20 @@ export default function PaymentsView({ session, canManage = false }) {
           planId: mmPlan,
           channel: mmChannel,
           phone: mmPhone,
-          callbackUrl: window.location.origin,
+          callbackUrl: `${window.location.origin}/?checkout=paystack`,
           promoCode: activePromoForMobileMoney?.code ?? null,
         },
       });
-      if (error) throw new Error(error.message || 'Mobile Money is temporarily unavailable.');
-      if (result?.url) {
+      if (error) {
+        // The function explains refusals in the response body; the client error itself is generic.
+        const details = await error.context?.json?.().catch(() => null);
+        throw new Error(details?.error || 'Mobile Money is temporarily unavailable.');
+      }
+      if (result?.activated) {
+        removePromo();
+        setCustomerNotice({ type: 'info', message: `Your ${result.planName} is now active. No payment was taken.` });
+        window.dispatchEvent(new Event('focus'));
+      } else if (result?.url) {
         window.location.href = result.url;
       } else {
         setCustomerNotice({
@@ -665,15 +694,15 @@ export default function PaymentsView({ session, canManage = false }) {
                   </span>
                 </div>
                 <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'grid', gap: 5 }}>
-                {plan.price_usd > 0 && !isCurrentPlan && (
+                {plan.price_usd > 0 && (
                   <button
                     className="primary-btn"
                     style={{ width: '100%', minWidth: 0, justifyContent: 'center', background: color, marginBottom: 8 }}
                     onClick={() => handleCheckout(plan)}
                     disabled={checkingOut === plan.name}
-                    aria-label={`Choose ${plan.name} for $${Number(plan.price_usd).toFixed(2)}`}
+                    aria-label={`${isCurrentPlan ? 'Renew' : 'Choose'} ${plan.name} for $${Number(plan.price_usd).toFixed(2)}`}
                   >
-                    <Sparkles size={14} /> {checkingOut === plan.name ? 'Starting checkout…' : 'Choose plan'}
+                    <Sparkles size={14} /> {checkingOut === plan.name ? 'Starting checkout…' : isCurrentPlan ? 'Renew plan' : 'Choose plan'}
                   </button>
                 )}
                   {features.map((f, i) => (
@@ -1047,6 +1076,7 @@ export default function PaymentsView({ session, canManage = false }) {
               </div>
             </div>
             {renderPromoBox(mmPlan, mobileMoneyBaseUsd)}
+            {!freeWithPromo && <>
             <div>
               <label style={{ fontWeight: 600, fontSize: '0.9rem', display: 'block', marginBottom: 6 }}>Mobile Network</label>
               <div style={{ display: 'flex', gap: 10 }}>
@@ -1061,12 +1091,13 @@ export default function PaymentsView({ session, canManage = false }) {
               <label style={{ fontWeight: 600, fontSize: '0.9rem', display: 'block', marginBottom: 6 }}>Mobile Money Number</label>
               <input value={mmPhone} onChange={(e) => setMmPhone(e.target.value)} placeholder="e.g. 0244123456" style={{ width: '100%', height: 42, borderRadius: 10, border: '1.5px solid #dbe6e4', padding: '0 14px', fontSize: '0.95rem', boxSizing: 'border-box' }} />
             </div>
+            </>}
             <label className="legal-consent">
               <input type="checkbox" checked={legalAccepted} onChange={(event) => setLegalAccepted(event.target.checked)} />
               <span>I agree to the <a href="/?legal=terms" target="_blank" rel="noreferrer">Terms &amp; Conditions</a> and acknowledge the <a href="/?legal=refund" target="_blank" rel="noreferrer">Refund Policy</a>.</span>
             </label>
-            <button className="primary-btn" onClick={handleMobileMoney} disabled={mmLoading || !mmPhone.trim() || !legalAccepted} style={{ width: '100%', justifyContent: 'center', fontSize: '0.95rem', height: 46 }}>
-              <Smartphone size={16} /> {mmLoading ? 'Redirecting to Paystack…' : 'Pay with Mobile Money'}
+            <button className="primary-btn" onClick={handleMobileMoney} disabled={mmLoading || (!freeWithPromo && !mmPhone.trim()) || !legalAccepted} style={{ width: '100%', justifyContent: 'center', fontSize: '0.95rem', height: 46 }}>
+              <Smartphone size={16} /> {freeWithPromo ? (mmLoading ? 'Activating…' : 'Activate free access') : mmLoading ? 'Redirecting to Paystack…' : 'Pay with Mobile Money'}
             </button>
             <p style={{ margin: 0, fontSize: '0.78rem', color: '#8a999c', textAlign: 'center' }}>Secured by Paystack · GHS pricing · Exchange rate applied at checkout</p>
           </div>

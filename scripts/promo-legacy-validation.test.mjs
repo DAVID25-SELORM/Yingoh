@@ -112,6 +112,21 @@ test('legacy promo codes validate correctly through the full migration chain', {
     // a code created with the NEW promotion system is not usable in the legacy checkout
     await sql(`insert into promo_codes(code,name,discount_pct,benefit_type,benefit_units) values('NEWSTYLE','NEWSTYLE',10,'percentage_discount',1000);`, 'fresh');
     assert.equal((await validate(LEARNER, 'NEWSTYLE')).reason, 'Use the new promotion checkout for this code.');
+
+    // ---- Paystack checkout against the real billing tables: discounted payment, then a free code ----
+    const service = async (statement) => (await sql(`set test.uid=''; set role service_role; ${statement}`, 'fresh')).split('\n').at(-1);
+    const paid = JSON.parse(await service(`select public.create_paystack_order('${LEARNER}','ref-paid','thirty_day','NF-7K3M9Q',true)::text;`));
+    assert.equal(paid.amount_minor, 18314, JSON.stringify(paid));
+    assert.equal(await service(`select public.settle_paystack_order('ref-paid',18314,'GHS');`), 'paid');
+    await sql(`insert into promo_codes(code,name,discount_type,discount_value) values('FREE100','FREE100','percentage',100);`, 'fresh');
+    const free = JSON.parse(await service(`select public.create_paystack_order('${NEWBIE}','ref-free','ninety_day','FREE100',false)::text;`));
+    assert.equal(free.activated, true, JSON.stringify(free));
+    assert.equal(await sql(`select count(*)||','||count(*) filter (where provider='promo') from subscriptions where provider_reference in ('ref-paid','ref-free');`, 'fresh'), '2,1');
+    assert.equal(await sql(`select count(*) from billing_transactions where provider_reference='ref-paid' and status='paid';`, 'fresh'), '1');
+    assert.equal((await validate(LEARNER, 'NF-7K3M9Q')).reason, 'You have already used this promo code.');
+    // a signed-in learner cannot check eligibility as somebody else
+    const spoofed = await sql(`set test.uid='${LEARNER}'; set role authenticated; select public.validate_promo_code('NF-7K3M9Q','thirty_day',19,'${EXISTING}')::text;`, 'fresh');
+    assert.match(spoofed, /already used/);
   } finally {
     if (container && /^[a-f0-9]{64}$/.test(container)) await docker(['stop', '--time', '1', container]);
   }

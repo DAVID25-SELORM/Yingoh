@@ -439,7 +439,8 @@ const PORTAL_PREVIEWS = [
 function getInitialView() {
   if (typeof window === 'undefined') return DEFAULT_VIEW;
   if (dailyDeliveryId()) return 'Question of the Day';
-  const fromHash = decodeURIComponent(window.location.hash.replace(/^#\/?/, ''));
+  if (new URLSearchParams(window.location.search).get('checkout') === 'paystack') return 'Billing';
+  const fromHash = decodeURIComponent(window.location.hash.replace(/^#\/?/, '').split('?')[0]);
   if (VALID_VIEW_KEYS.has(fromHash)) return fromHash;
   const saved = window.localStorage.getItem(ACTIVE_VIEW_STORAGE_KEY);
   return VALID_VIEW_KEYS.has(saved) ? saved : DEFAULT_VIEW;

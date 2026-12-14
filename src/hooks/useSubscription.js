@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../services/supabase';
 import { entitlementsFor, PLAN_LEVELS, questionLimitFor } from '../data/subscriptionPlans';
 
@@ -25,13 +25,19 @@ export function useSubscription(session) {
   const [loading, setLoading] = useState(true);
   const [access, setAccess] = useState(null);
   const [revision, setRevision] = useState(0);
+  const loadedUser = useRef(null);
 
   useEffect(() => {
-    setLoading(true);
-    setSub(null);
-    setRoles([]);
-    setPermissions([]);
-    setAccess(null);
+    // A refresh (window focus, expiry) keeps what is on screen. Clearing it put the whole app
+    // back on the loading screen and discarded anything the person had typed, promo codes included.
+    if (loadedUser.current !== (session?.user?.id ?? null)) {
+      loadedUser.current = null;
+      setLoading(true);
+      setSub(null);
+      setRoles([]);
+      setPermissions([]);
+      setAccess(null);
+    }
     if (!session?.user?.id) { setLoading(false); return; }
     if (!supabase) { setLoading(false); return; }
 
@@ -69,6 +75,7 @@ export function useSubscription(session) {
         if (expiresAt && Number.isFinite(Date.parse(expiresAt)) && Date.parse(expiresAt) > Date.now()) {
           expiryTimer = setTimeout(refresh, Math.min(2147483647, Date.parse(expiresAt) - Date.now() + 50));
         }
+        loadedUser.current = session.user.id;
         setLoading(false);
       }).catch(() => {
         if (!cancelled) setLoading(false);

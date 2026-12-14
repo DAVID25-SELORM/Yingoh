@@ -6,6 +6,10 @@ verify_jwt = false
 # One-shot diagnostic requires the server-only cron credential.
 verify_jwt = false
 
+[functions.paystack-webhook]
+# Paystack signs each request; the handler checks the signature and re-verifies.
+verify_jwt = false
+
 [functions.hubtel-checkout]
 # The handler validates the bearer token with auth.getUser before all work.
 verify_jwt = false

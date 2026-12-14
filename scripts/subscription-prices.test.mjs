@@ -5,19 +5,13 @@ import { existingUsdToGhsMinor, getSubscriptionPrice } from '../supabase/functio
 import { calculatePromotionPrice } from '../supabase/functions/_shared/promotion-pricing.js';
 
 test('server-owned GHS prices match every existing Paystack plan and rate', async () => {
-  const source = await readFile(new URL('../supabase/functions/create-paystack-order/index.ts', import.meta.url), 'utf8');
-  const rate = Number(source.match(/const USD_TO_GHS = ([\d.]+)/)?.[1]);
+  // Paystack amounts come from payment_plans (USD) inside create_paystack_order, at this rate.
+  const source = await readFile(new URL('../supabase/migrations/20261214000000_paystack_promo_checkout.sql', import.meta.url), 'utf8');
+  const rate = Number(source.match(/round\(total\*(\d+)\)/)?.[1]) / 100;
   assert.equal(rate, 11.34, 'Review the new provider catalog if the existing rate changes');
-  const amounts = source.match(/const PLAN_AMOUNTS_USD:[\s\S]*?= \{([\s\S]*?)\};/)?.[1];
-  assert.ok(amounts);
-  const entries = [...amounts.matchAll(/(\w+):\s*(\d+),/g)];
+  const entries = [...source.matchAll(/when '(\w+)' then '([^']+)'/g)];
   assert.equal(entries.length, 4);
-  for (const [, key, usd] of entries) {
-    const quote = getSubscriptionPrice(key);
-    assert.equal(quote.originalUsdMinor, Number(usd) * 100);
-    assert.equal(quote.amountMinor, Math.round(Number(usd) * rate * 100));
-    assert.equal(quote.currency, 'GHS');
-  }
+  for (const [, key, name] of entries) assert.equal(getSubscriptionPrice(key).name, name);
   assert.deepEqual(entries.map(([, key]) => getSubscriptionPrice(key).amountMinor), [21546, 55566, 89586, 146286]);
 });
 test('unknown plans, prototype names and invalid monetary amounts fail closed', () => {
