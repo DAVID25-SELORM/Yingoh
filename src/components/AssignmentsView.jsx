@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ClipboardCheck, PlusCircle, Upload, CheckCircle2, Clock, X, Send, FileText } from 'lucide-react';
 import { supabase } from '../services/supabase';
 import { confirmSaved } from '../utils/confirmSaved';
+import { useSubscription } from '../hooks/useSubscription';
 
 const DEMO_ASSIGNMENTS = [
   { id: 'a1', title: 'Pharmacology Case Study — Beta Blockers', description: 'Answer 5 short-answer questions about metoprolol and atenolol: mechanism, nursing implications, contraindications, and patient teaching.', due_date: new Date(Date.now() + 86400000 * 3).toISOString(), max_score: 100, topic: 'Pharmacology', status: 'open', created_by: 'instructor@nursefaculty.org' },
@@ -14,6 +15,8 @@ const DEMO_SUBMISSIONS = [
   { id: 's2', assignment_id: 'a3', user_email: 'bob@student.com', submitted_at: new Date(Date.now() - 86400000 * 2).toISOString(), content: 'Non-therapeutic: "Don\'t worry, everything will be fine." Therapeutic: "It sounds like you\'re feeling anxious. Can you tell me more?"', score: 27, feedback: 'Excellent identification of therapeutic techniques. Work on the active listening section.', status: 'graded' },
 ];
 
+const STAFF_ROLES = ['admin', 'super_admin', 'instructor'];
+const COURSE_STAFF = ['course_owner', 'co_instructor', 'teaching_assistant'];
 const TOPICS = ['Pharmacology', 'Medical-Surgical', 'Mental Health', 'Maternal and Newborn', 'Pediatrics', 'NGN Clinical Judgment', 'Infection Control', 'Leadership & Management'];
 
 function isPast(dateStr) {
@@ -31,20 +34,34 @@ export default function AssignmentsView({ session }) {
   const [showCreate, setShowCreate] = useState(false);
   const [gradingId, setGradingId] = useState(null);
   const [gradeInput, setGradeInput] = useState({ score: '', feedback: '' });
-  const [newAssignment, setNewAssignment] = useState({ title: '', description: '', topic: 'Pharmacology', due_date: '', max_score: 100 });
+  const [newAssignment, setNewAssignment] = useState({ course_id: '', title: '', description: '', topic: 'Pharmacology', due_date: '', max_score: 100 });
+  const [courses, setCourses] = useState([]);
 
-  const isInstructor = session?.user?.email?.includes('instructor') || session?.user?.user_metadata?.role === 'instructor';
+  const { roles = [], loading: rolesLoading } = useSubscription(session);
+  const isInstructor = roles.some((role) => STAFF_ROLES.includes(role));
+  const isAdmin = roles.includes('admin') || roles.includes('super_admin');
   const userEmail = session?.user?.email;
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase || rolesLoading) return;
     supabase.from('assignments').select('*').order('due_date').then(({ data }) => { if (data?.length) setAssignments(data); });
     if (isInstructor) {
       supabase.from('assignment_submissions').select('*').order('submitted_at', { ascending: false }).then(({ data }) => { if (data?.length) setSubmissions(data); });
     } else if (userEmail) {
       supabase.from('assignment_submissions').select('*').eq('user_email', userEmail).then(({ data }) => { if (data?.length) setSubmissions(data); });
     }
-  }, []);
+  }, [rolesLoading, isInstructor]);
+
+  // Students only see assignments linked to their course, so staff must pick one.
+  useEffect(() => {
+    if (!supabase || rolesLoading || !isInstructor) return;
+    if (isAdmin) {
+      supabase.from('courses').select('id, title').order('title').then(({ data }) => setCourses(data ?? []));
+    } else {
+      supabase.from('course_memberships').select('course_id, courses(title)').eq('user_id', session.user.id).eq('status', 'enrolled').in('membership_role', COURSE_STAFF)
+        .then(({ data }) => setCourses((data ?? []).map((row) => ({ id: row.course_id, title: row.courses?.title ?? 'Untitled course' }))));
+    }
+  }, [rolesLoading, isInstructor, isAdmin]);
 
   async function submitAssignment() {
     if (!submissionText.trim() || !selected) return;
@@ -72,7 +89,7 @@ export default function AssignmentsView({ session }) {
   }
 
   async function createAssignment() {
-    if (!newAssignment.title || !newAssignment.due_date) return;
+    if (!newAssignment.course_id || !newAssignment.title || !newAssignment.due_date) return;
     const payload = { ...newAssignment, max_score: Number(newAssignment.max_score), status: 'open', created_by: userEmail ?? 'instructor', created_at: new Date().toISOString() };
     setError('');
     if (supabase) {
@@ -82,7 +99,7 @@ export default function AssignmentsView({ session }) {
     } else {
       setAssignments((prev) => [...prev, { ...payload, id: `a${Date.now()}` }]);
     }
-    setNewAssignment({ title: '', description: '', topic: 'Pharmacology', due_date: '', max_score: 100 });
+    setNewAssignment({ course_id: '', title: '', description: '', topic: 'Pharmacology', due_date: '', max_score: 100 });
     setShowCreate(false);
   }
 
@@ -115,7 +132,7 @@ export default function AssignmentsView({ session }) {
 
       {/* Stats */}
       <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
-        {isInstructor ? [
+        {(isInstructor ? [
           { label: 'Assignments', value: assignments.length, color: '#29b7a3' },
           { label: 'Submissions', value: submissions.length, color: '#2b8a7d' },
           { label: 'Pending Grade', value: submissions.filter((s) => s.status === 'submitted').length, color: '#e3a72f' },
@@ -125,7 +142,7 @@ export default function AssignmentsView({ session }) {
           { label: 'Open', value: assignments.filter((a) => !isPast(a.due_date)).length, color: '#2b8a7d' },
           { label: 'Submitted', value: mySubmissions.length, color: '#e3a72f' },
           { label: 'Graded', value: mySubmissions.filter((s) => s.status === 'graded').length, color: '#8b5cf6' },
-        ].map((s) => (
+        ]).map((s) => (
           <div key={s.label} className="qm-stat" style={{ borderColor: s.color }}>
             <strong style={{ color: s.color }}>{s.value}</strong>
             <span>{s.label}</span>
@@ -149,7 +166,14 @@ export default function AssignmentsView({ session }) {
             <strong>New Assignment</strong>
             <button className="icon-btn" onClick={() => setShowCreate(false)}><X size={16} /></button>
           </div>
+          {!courses.length && <p style={{ color: '#875f08' }}>Create a course under Instructors first. Assignments belong to a course, and its enrolled students see them.</p>}
           <div className="qm-form-grid">
+            <label className="qm-form-row" style={{ gridColumn: '1/-1' }}>Course
+              <select value={newAssignment.course_id} onChange={(e) => setNewAssignment((p) => ({ ...p, course_id: e.target.value }))}>
+                <option value="">Choose a course</option>
+                {courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
+              </select>
+            </label>
             <div className="qm-form-row" style={{ gridColumn: '1/-1' }}>
               <label>Title</label>
               <input value={newAssignment.title} onChange={(e) => setNewAssignment((p) => ({ ...p, title: e.target.value }))} placeholder="e.g. NGN Case Study: Sepsis" style={{ height: 38, borderRadius: 8, border: '1px solid #dbe6e4', padding: '0 12px', width: '100%' }} />
@@ -176,7 +200,7 @@ export default function AssignmentsView({ session }) {
           {error && <p role="alert" className="save-error">{error}</p>}
           <div className="editor-footer">
             <button className="ghost-btn" onClick={() => setShowCreate(false)}>Cancel</button>
-            <button className="primary-btn" onClick={createAssignment} disabled={!newAssignment.title || !newAssignment.due_date}>Create Assignment</button>
+            <button className="primary-btn" onClick={createAssignment} disabled={!newAssignment.course_id || !newAssignment.title || !newAssignment.due_date}>Create Assignment</button>
           </div>
         </div>
       )}

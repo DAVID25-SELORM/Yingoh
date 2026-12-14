@@ -26,7 +26,7 @@ import CommunityForum from '../src/components/CommunityForum';
 import AssignmentsView from '../src/components/AssignmentsView';
 import AuditLogView from '../src/components/AuditLogView';
 
-beforeEach(() => { state.rows = {}; state.writes = {}; state.inserted = []; });
+beforeEach(() => { state.rows = {}; state.writes = {}; state.inserted = []; subscription.value = {}; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 const session = { user: { id: 'user-1', email: 'learner@example.test' } };
 
@@ -76,6 +76,31 @@ describe('assignments', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Submit/ })[0]);
     await waitFor(() => expect(state.inserted.length).toBe(1));
     expect(state.inserted[0].payload.user_id).toBe('user-1');
+  });
+});
+
+describe('staff assignments', () => {
+  it('lets an admin create one only after choosing a course', async () => {
+    subscription.value = { roles: ['super_admin'], loading: false };
+    state.rows.courses = [{ id: 'c1', title: 'Adult Health' }];
+    state.writes.assignments = { data: [{ id: 'as9', course_id: 'c1', title: 'Triage', due_date: '2099-01-01T10:00', max_score: 100 }] };
+    render(<AssignmentsView session={session} />);
+    fireEvent.click(screen.getByRole('button', { name: /New Assignment/ }));
+    await screen.findByText('Adult Health');
+    fireEvent.change(screen.getByPlaceholderText(/Sepsis/), { target: { value: 'Triage' } });
+    fireEvent.change(document.querySelector('input[type="datetime-local"]'), { target: { value: '2099-01-01T10:00' } });
+    const create = screen.getByRole('button', { name: 'Create Assignment' });
+    expect(create.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Course'), { target: { value: 'c1' } });
+    fireEvent.click(create);
+    await waitFor(() => expect(state.inserted.length).toBe(1));
+    expect(state.inserted[0].payload.course_id).toBe('c1');
+  });
+
+  it('gives a learner no staff controls, whatever their email says', () => {
+    subscription.value = { roles: ['student'], loading: false };
+    render(<AssignmentsView session={{ user: { id: 'u2', email: 'instructor.fan@example.test' } }} />);
+    expect(screen.queryByRole('button', { name: /New Assignment/ })).toBeNull();
   });
 });
 

@@ -930,9 +930,11 @@ function App() {
           </SubscriptionGate>
         )}
         {activeView === 'Assignments' && (
-          <SubscriptionGate session={session} requiredPlan="master" featureName="assignments and instructor feedback" onUpgrade={() => setActiveView('Billing')}>
-            <AssignmentsView session={session} />
-          </SubscriptionGate>
+          roles.includes('instructor') ? <AssignmentsView session={session} /> : (
+            <SubscriptionGate session={session} requiredPlan="master" featureName="assignments and instructor feedback" onUpgrade={() => setActiveView('Billing')}>
+              <AssignmentsView session={session} />
+            </SubscriptionGate>
+          )
         )}
         {activeView === 'Professional' && (
           <SubscriptionGate session={session} requiredPlan="master" featureName="professional resources" onUpgrade={() => setActiveView('Billing')}>
