@@ -45,6 +45,13 @@ describe('promo codes on the Billing screen', () => {
     expect(supabase.functions.invoke.mock.calls[0][1].body.promoCode).toBe('GIFT');
   });
 
+  it('drops the applied discount when the code is edited', async () => {
+    await applyCode(5, 14);
+    fireEvent.change(screen.getByPlaceholderText('WELCOME50'), { target: { value: 'GIFTX' } });
+    expect(screen.queryByText(/GIFT applied/)).toBeNull();
+    expect(screen.getByText('Apply')).toBeTruthy();
+  });
+
   it('shows the reason the server refused the payment', async () => {
     supabase.functions.invoke.mockResolvedValue({
       error: { message: 'Edge Function returned a non-2xx status code', context: { json: async () => ({ error: 'Promo code has expired.' }) } },

@@ -31,6 +31,7 @@ export function buildPromoPayload(form, { userId = null, code } = {}) {
   if (!PROMO_DISCOUNT_TYPES.some(option => option.value === type)) return { error: 'Choose Percentage or Fixed USD amount.' };
   const value = Number(form.discount_value);
   if (!Number.isFinite(value) || value <= 0) return { error: 'Enter a discount greater than zero.' };
+  if (Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) return { error: 'Use no more than two decimal places for the discount.' };
   if (type === 'percentage' && value > 100) return { error: 'A percentage discount cannot be more than 100.' };
   if (type === 'fixed_amount' && value > 10000) return { error: 'The fixed discount is too large.' };
 
@@ -57,7 +58,8 @@ export function buildPromoPayload(form, { userId = null, code } = {}) {
       discount_type: type,
       discount_value: value,
       discount_amount: value,
-      discount_pct: type === 'percentage' ? value : 0,
+      // Old whole-number column; checkout reads discount_value, which keeps the decimals.
+      discount_pct: type === 'percentage' ? Math.round(value) : 0,
       applies_to_plans: Array.isArray(form.applies_to_plans) ? form.applies_to_plans : [],
       valid_from: validFrom,
       max_uses: maxUses,

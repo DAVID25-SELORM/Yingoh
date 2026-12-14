@@ -3,6 +3,7 @@ import { AlertTriangle, BriefcaseBusiness, Building2, CheckCircle2, CreditCard, 
 import { recordLegalAcceptance, supabase } from '../services/supabase';
 import { generatePromoCode } from '../services/accessPromotions';
 import { dedupePlans } from '../utils/plans';
+import { USD_TO_GHS_RATE, formatGhs } from '../utils/money';
 import { isPromoUsable, promoStatus } from '../utils/promoStatus';
 import { PROMO_DISCOUNT_TYPES, buildPromoPayload, promoSaveMessage } from '../utils/promoForm';
 import { useSubscription, createCheckoutSession, normalizePlanName } from '../hooks/useSubscription';
@@ -41,7 +42,6 @@ const PLAN_COLORS = {
   '180-Day Master Plan': '#dc6b2f',
   '365-Day Faculty Pass': '#7c3aed',
 };
-const USD_TO_GHS_RATE = 11.34;
 const CARD_GATEWAY_ENABLED = false;
 
 const INSTITUTION_PLANS = [
@@ -74,14 +74,6 @@ const PAYMENT_METHODS = [
   { title: 'International Cards', details: 'Visa and Mastercard once card gateway keys are configured.', icon: CreditCard },
   { title: 'Institution Invoice', details: 'Annual school, hospital, and enterprise seat licensing.', icon: ReceiptText },
 ];
-
-function formatGhs(usdAmount) {
-  return new Intl.NumberFormat('en-GH', {
-    style: 'currency',
-    currency: 'GHS',
-    minimumFractionDigits: 2,
-  }).format(Number(usdAmount || 0) * USD_TO_GHS_RATE);
-}
 
 function formatUsd(usdAmount) {
   return `$${Number(usdAmount || 0).toFixed(2)}`;
@@ -542,7 +534,7 @@ export default function PaymentsView({ session, canManage = false }) {
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             value={promoCode}
-            onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); setPromoError(''); }}
+            onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); setPromoError(''); setAppliedPromo(null); }}
             placeholder="WELCOME50"
             style={{ flex: 1, height: 38, borderRadius: 8, border: '1px solid #dbe6e4', padding: '0 12px', fontWeight: 800, letterSpacing: '0.04em' }}
           />
