@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, BriefcaseBusiness, Building2, CheckCircle2, CreditCard, DollarSign, FileText, History, PlusCircle, ReceiptText, Search, ShieldCheck, Smartphone, Sparkles, Tag, ToggleLeft, ToggleRight, Users, X } from 'lucide-react';
 import { recordLegalAcceptance, supabase } from '../services/supabase';
 import { generatePromoCode } from '../services/accessPromotions';
@@ -90,6 +90,12 @@ export default function PaymentsView({ session, canManage = false }) {
   const [customerNotice, setCustomerNotice] = useState(null);
   const [selectedQuote, setSelectedQuote] = useState(null);
   const [legalAccepted, setLegalAccepted] = useState(false);
+  const noticeRef = useRef(null);
+
+  // The message sits at the top of the page; bring it into view so it is not missed.
+  useEffect(() => {
+    if (customerNotice) noticeRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, [customerNotice]);
 
   async function handleCheckout(plan) {
     setCustomerNotice(null);
@@ -277,6 +283,8 @@ export default function PaymentsView({ session, canManage = false }) {
   const mobileMoneyFinalUsd = Number(activePromoForMobileMoney?.final_amount_usd ?? mobileMoneyBaseUsd);
 
   const freeWithPromo = Boolean(activePromoForMobileMoney) && mobileMoneyFinalUsd <= 0;
+  const quoteIsFree = Boolean(selectedQuote) && appliedPromo?.plan_key === planKey(selectedQuote.name)
+    && Number(appliedPromo.final_amount_usd) <= 0;
 
   // Paystack sends the learner back with ?reference=…; confirm it and unlock the plan.
   useEffect(() => {
@@ -443,13 +451,19 @@ export default function PaymentsView({ session, canManage = false }) {
     setShowPromoForm(false);
   }
 
-  async function handleMobileMoney() {
+  async function handleMobileMoney(planKeyValue = mmPlan) {
+    const promo = appliedPromo?.plan_key === planKeyValue ? appliedPromo : null;
+    const free = Boolean(promo) && Number(promo.final_amount_usd) <= 0;
     setCustomerNotice(null);
     if (!session) {
       setCustomerNotice({ type: 'info', message: 'Sign in before starting a payment.' });
       return;
     }
-    if (!freeWithPromo && !mmPhone.trim()) {
+    if (!promo && promoCode.trim()) {
+      setCustomerNotice({ type: 'error', message: 'Press Apply to use your promo code, or clear the box to pay the full price.' });
+      return;
+    }
+    if (!free && !mmPhone.trim()) {
       setCustomerNotice({ type: 'error', message: 'Enter the Mobile Money number that will authorize this payment.' });
       return;
     }
@@ -463,11 +477,11 @@ export default function PaymentsView({ session, canManage = false }) {
       if (acceptanceError) throw new Error('We could not record your policy acceptance. Please try again.');
       const { data: result, error } = await supabase.functions.invoke('create-paystack-order', {
         body: {
-          planId: mmPlan,
+          planId: planKeyValue,
           channel: mmChannel,
           phone: mmPhone,
           callbackUrl: `${window.location.origin}/?checkout=paystack`,
-          promoCode: activePromoForMobileMoney?.code ?? null,
+          promoCode: promo?.code ?? null,
         },
       });
       if (error) {
@@ -477,6 +491,9 @@ export default function PaymentsView({ session, canManage = false }) {
       }
       if (result?.activated) {
         removePromo();
+        // Leave the checkout so the new plan is what the learner sees next.
+        setSelectedQuote(null);
+        setTab('my-subscription');
         setCustomerNotice({ type: 'info', message: `Your ${result.planName} is now active. No payment was taken.` });
         window.dispatchEvent(new Event('focus'));
       } else if (result?.url) {
@@ -529,6 +546,7 @@ export default function PaymentsView({ session, canManage = false }) {
           <input
             value={promoCode}
             onChange={(e) => { setPromoCode(e.target.value.toUpperCase()); setPromoError(''); setAppliedPromo(null); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !promoForPlan && promoCode.trim()) applyPromo(planKeyValue, amountUsd); }}
             placeholder="WELCOME50"
             style={{ flex: 1, height: 38, borderRadius: 8, border: '1px solid #dbe6e4', padding: '0 12px', fontWeight: 800, letterSpacing: '0.04em' }}
           />
@@ -540,6 +558,7 @@ export default function PaymentsView({ session, canManage = false }) {
             </button>
           )}
         </div>
+        {!promoForPlan && !promoError && promoCode.trim() && <span style={{ color: '#52666b', fontSize: '0.82rem', fontWeight: 700 }}>Press Apply to use this code.</span>}
         {promoError && <span style={{ color: '#8a2c21', fontSize: '0.82rem', fontWeight: 700 }}>{promoError}</span>}
         {promoForPlan && (
           <div style={{ display: 'grid', gap: 6, padding: 10, borderRadius: 10, background: '#e9f6f4', color: '#135f55', fontSize: '0.84rem' }}>
@@ -563,7 +582,7 @@ export default function PaymentsView({ session, canManage = false }) {
       {!canManage && import.meta.env.VITE_ACCESS_PROMOTIONS_ENABLED === 'true' && <PromotionCheckout session={session}/>}
 
       {customerNotice && (
-        <div role="status" style={{
+        <div ref={noticeRef} role="status" style={{
           display: 'flex', alignItems: 'flex-start', gap: 10, padding: '12px 14px',
           marginBottom: 16, borderRadius: 10,
           border: `1px solid ${customerNotice.type === 'error' ? '#f2b9ae' : '#b7ded8'}`,
@@ -875,24 +894,39 @@ export default function PaymentsView({ session, canManage = false }) {
                 {renderPromoBox(planKey(selectedQuote.name), Number(selectedQuote.price_usd))}
               </div>
               <p style={{ color: '#52666b', fontSize: '0.84rem', lineHeight: 1.55, margin: '14px 0' }}>
-                This is an indicative cedi conversion. The final provider amount may vary slightly with the payment-day exchange rate.
+                {quoteIsFree
+                  ? 'Your code covers the full price. No payment or Mobile Money number is needed.'
+                  : 'This is an indicative cedi conversion. The final provider amount may vary slightly with the payment-day exchange rate.'}
               </p>
               <label className="legal-consent" style={{ marginBottom: 14 }}>
                 <input type="checkbox" checked={legalAccepted} onChange={(event) => setLegalAccepted(event.target.checked)} />
                 <span>I agree to the <a href="/?legal=terms" target="_blank" rel="noreferrer">Terms &amp; Conditions</a> and acknowledge the <a href="/?legal=refund" target="_blank" rel="noreferrer">Refund Policy</a>.</span>
               </label>
+              {customerNotice?.type === 'error' && <p role="alert" style={{ color: '#8a2c21', fontSize: '0.84rem', fontWeight: 700, margin: '0 0 10px' }}>{customerNotice.message}</p>}
               <div style={{ display: 'grid', gap: 10 }}>
-                <button
-                  className="primary-btn"
-                  style={{ width: '100%', justifyContent: 'center', minHeight: 44 }}
-                  onClick={() => {
-                    setMmPlan(planKey(selectedQuote.name));
-                    setSelectedQuote(null);
-                    setTab('mobile-money');
-                  }}
-                >
-                  <Smartphone size={16} /> Continue with Mobile Money
-                </button>
+                {quoteIsFree ? (
+                  <button
+                    className="primary-btn"
+                    style={{ width: '100%', justifyContent: 'center', minHeight: 44 }}
+                    onClick={() => handleMobileMoney(planKey(selectedQuote.name))}
+                    disabled={mmLoading || !legalAccepted}
+                  >
+                    <ShieldCheck size={16} /> {mmLoading ? 'Activating…' : 'Activate free access'}
+                  </button>
+                ) : (
+                  <button
+                    className="primary-btn"
+                    style={{ width: '100%', justifyContent: 'center', minHeight: 44 }}
+                    onClick={() => {
+                      setCustomerNotice(null);
+                      setMmPlan(planKey(selectedQuote.name));
+                      setSelectedQuote(null);
+                      setTab('mobile-money');
+                    }}
+                  >
+                    <Smartphone size={16} /> Continue with Mobile Money
+                  </button>
+                )}
                 <button className="ghost-btn" style={{ width: '100%', justifyContent: 'center' }} onClick={() => setSelectedQuote(null)}>
                   Review other plans
                 </button>
@@ -1075,7 +1109,7 @@ export default function PaymentsView({ session, canManage = false }) {
               <input type="checkbox" checked={legalAccepted} onChange={(event) => setLegalAccepted(event.target.checked)} />
               <span>I agree to the <a href="/?legal=terms" target="_blank" rel="noreferrer">Terms &amp; Conditions</a> and acknowledge the <a href="/?legal=refund" target="_blank" rel="noreferrer">Refund Policy</a>.</span>
             </label>
-            <button className="primary-btn" onClick={handleMobileMoney} disabled={mmLoading || (!freeWithPromo && !mmPhone.trim()) || !legalAccepted} style={{ width: '100%', justifyContent: 'center', fontSize: '0.95rem', height: 46 }}>
+            <button className="primary-btn" onClick={() => handleMobileMoney()} disabled={mmLoading || (!freeWithPromo && !mmPhone.trim()) || !legalAccepted} style={{ width: '100%', justifyContent: 'center', fontSize: '0.95rem', height: 46 }}>
               <Smartphone size={16} /> {freeWithPromo ? (mmLoading ? 'Activating…' : 'Activate free access') : mmLoading ? 'Redirecting to Paystack…' : 'Pay with Mobile Money'}
             </button>
             <p style={{ margin: 0, fontSize: '0.78rem', color: '#8a999c', textAlign: 'center' }}>Secured by Paystack · GHS pricing · Exchange rate applied at checkout</p>

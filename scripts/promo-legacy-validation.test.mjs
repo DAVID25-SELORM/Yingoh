@@ -193,6 +193,14 @@ test('legacy promo codes validate correctly through the full migration chain', {
     await sql(`select public.queue_assignment_reminders(); select public.queue_assignment_reminders();`, 'fresh');
     assert.equal(await notices('Assignment due soon'), '1', 'reminded once only');
     await assert.rejects(member(LEARNER, `select public.queue_assignment_reminders();`), /permission denied/);
+
+    // ---- a cheaper pass added later must not lower a higher plan ----
+    await sql(`insert into subscriptions(user_id,plan_name,status,provider,current_period_end,created_at)
+      values('${LEARNER}','30-Day Pass','active','promo',now()+interval '30 days',now()+interval '1 second');`, 'fresh');
+    const asLearner = (statement) => sql(`set test.uid='${LEARNER}'; set role authenticated; ${statement}`, 'fresh');
+    assert.equal(await asLearner(`select public.current_subscription_level();`), '3');
+    assert.equal(await asLearner(`select public.my_effective_access()->>'plan_key';`), 'master');
+    assert.equal(await sql(`select public.subscription_level_of('${LEARNER}');`, 'fresh'), '3');
   } finally {
     if (container && /^[a-f0-9]{64}$/.test(container)) await docker(['stop', '--time', '1', container]);
   }

@@ -17,6 +17,13 @@ export function planMeets(plan, requiredPlan = 'pro') {
   return (PLAN_LEVELS[normalizePlanName(plan)] ?? 0) >= (PLAN_LEVELS[normalizePlanName(requiredPlan)] ?? 0);
 }
 
+// A free or cheaper pass added later must not lower a higher plan that is still running.
+// Rows arrive newest first, so the newest wins between plans of the same level.
+export function highestPlan(rows) {
+  const level = (row) => PLAN_LEVELS[normalizePlanName(row.plan_name)] ?? 0;
+  return [rows ?? []].flat().reduce((best, row) => (!best || level(row) > level(best) ? row : best), null);
+}
+
 // Returns { plan, status, isActive, isPro, isPremium, loading }
 export function useSubscription(session) {
   const [sub, setSub] = useState(null);
@@ -52,15 +59,14 @@ export function useSubscription(session) {
         .eq('user_id', session.user.id)
         .eq('status', 'active')
         .or(`current_period_end.is.null,current_period_end.gt.${new Date().toISOString()}`)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
+        .order('created_at', { ascending: false }),
       supabase.from('user_roles').select('roles(name)').eq('user_id', session.user.id),
       supabase.rpc('my_effective_permissions'),
       import.meta.env.VITE_ACCESS_PROMOTIONS_ENABLED === 'true'
         ? supabase.rpc('my_effective_access') : Promise.resolve({ data: null }),
-    ]).then(([{ data }, { data: roleRows }, { data: permissionRows, error: permissionError }, accessResult]) => {
+    ]).then(([{ data: subscriptions }, { data: roleRows }, { data: permissionRows, error: permissionError }, accessResult]) => {
         if (cancelled) return;
+        const data = highestPlan(subscriptions);
         const periodEnd = data?.current_period_end ? new Date(data.current_period_end) : null;
         const userRoles = (roleRows ?? []).map((row) => row.roles?.name).filter(Boolean);
         setSub(!periodEnd || periodEnd > new Date() ? data : null);

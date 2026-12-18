@@ -17,7 +17,7 @@ const supabase = vi.hoisted(() => {
 vi.mock('../src/services/supabase', () => ({ supabase, recordLegalAcceptance: async () => ({}) }));
 
 import PaymentsView from '../src/components/PaymentsView';
-import { useSubscription } from '../src/hooks/useSubscription';
+import { highestPlan, useSubscription } from '../src/hooks/useSubscription';
 
 const session = { user: { id: 'u1', email: 'learner@example.test' } };
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -43,6 +43,44 @@ describe('promo codes on the Billing screen', () => {
     fireEvent.click(screen.getByText('Activate free access'));
     await screen.findByText(/30-Day Pass is now active/);
     expect(supabase.functions.invoke.mock.calls[0][1].body.promoCode).toBe('GIFT');
+  });
+
+  it('activates a 100% code straight from the plan popup', async () => {
+    supabase.rpc.mockImplementation(async (name) => (name === 'validate_promo_code'
+      ? { data: { valid: true, code: 'GIFT', original_amount_usd: 19, discount_amount_usd: 19, final_amount_usd: 0 } }
+      : { data: null }));
+    supabase.functions.invoke.mockResolvedValue({ data: { activated: true, planName: '30-Day Pass' } });
+    render(<PaymentsView session={session} />);
+    fireEvent.click(screen.getByText('Individual Plans'));
+    fireEvent.click(screen.getAllByRole('button', { name: /30-Day|choose|select|get|start|subscribe/i })[0]);
+    fireEvent.change(screen.getByPlaceholderText('WELCOME50'), { target: { value: 'gift' } });
+    fireEvent.click(screen.getByText('Apply'));
+    await screen.findByText(/GIFT applied/);
+    expect(screen.queryByText('Continue with Mobile Money')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByText('Activate free access'));
+    await screen.findByText(/30-Day Pass is now active/);
+    expect(screen.queryByPlaceholderText('WELCOME50')).toBeNull();
+    expect(supabase.functions.invoke.mock.calls[0][1].body).toMatchObject({ planId: 'thirty_day', promoCode: 'GIFT' });
+  });
+
+  it('never charges full price while a typed code has not been applied', async () => {
+    render(<PaymentsView session={session} />);
+    fireEvent.click(screen.getByText('Payment Methods'));
+    fireEvent.click(screen.getByText('Ghana Mobile Money'));
+    fireEvent.change(screen.getByPlaceholderText('WELCOME50'), { target: { value: 'gift' } });
+    fireEvent.change(screen.getByPlaceholderText('e.g. 0244123456'), { target: { value: '0244123456' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    expect(screen.getByText('Press Apply to use this code.')).toBeTruthy();
+    fireEvent.click(screen.getByText('Pay with Mobile Money'));
+    await screen.findByText(/Press Apply to use your promo code/);
+    expect(supabase.functions.invoke).not.toHaveBeenCalled();
+  });
+
+  it('keeps the higher plan when a cheaper pass is added later', () => {
+    const newestFirst = [{ plan_name: '30-Day Pass' }, { plan_name: '365-Day Faculty Pass' }, { plan_name: '90-Day Success Plan' }];
+    expect(highestPlan(newestFirst).plan_name).toBe('365-Day Faculty Pass');
+    expect(highestPlan([])).toBeNull();
   });
 
   it('drops the applied discount when the code is edited', async () => {
