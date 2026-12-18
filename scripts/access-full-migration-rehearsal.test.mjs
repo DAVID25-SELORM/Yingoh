@@ -61,9 +61,11 @@ test('complete migration history: fresh install and base-commit upgrade',{timeou
   });
   await t.test('upgrade preserves baseline rows and controls remain paused',async()=>{
    await sql(bootstrap,'upgrade');await apply(base,'upgrade');
-   const before=await sql('select count(*) from questions','upgrade');
+   // The ten draft diagnostic calculation questions are the one deliberate addition after the baseline.
+   const baselineQuestions="select count(*) from questions where source_batch is distinct from 'diagnostic-calculations-01'";
+   const before=await sql(baselineQuestions,'upgrade');
    await apply(additional,'upgrade');
-   assert.equal(await sql('select count(*) from questions','upgrade'),before);
+   assert.equal(await sql(baselineQuestions,'upgrade'),before);
    assert.equal(await sql('select complimentary_access_enabled or promo_codes_enabled or hubtel_payments_enabled from access_system_controls','upgrade'),'f');
   });
  }finally{

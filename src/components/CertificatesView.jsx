@@ -79,13 +79,10 @@ const CATEGORY_STYLES = {
   streak: { label: 'Achievement', color: '#e3a72f', icon: Sparkles },
 };
 
-const AVAILABLE_CERTIFICATES = [
-  { title: 'Course Completion Certificate', category: 'Academic', criteria: 'Complete all course modules and pass the final assessment.' },
-  { title: 'NCLEX Bootcamp Certificate', category: 'Academic', criteria: 'Complete bootcamp lessons, readiness exam, and instructor review.' },
-  { title: 'Medication Safety Certificate', category: 'Professional', criteria: 'Score at least 80% in medication safety assessment.' },
-  { title: 'Infection Prevention Training', category: 'Professional', criteria: 'Complete training and safety scenario review.' },
-  { title: 'Live Webinar Attendance', category: 'Attendance', criteria: 'Attend eligible webinar and meet attendance threshold.' },
-  { title: 'Clinical Judgment Workshop', category: 'Professional', criteria: 'Complete NGN case study workshop activities.' },
+const HOW_CERTIFICATES_ARE_ISSUED = [
+  { title: 'Learning courses', category: 'Professional', criteria: 'Pass the assessment of a published course in the CPD Centre or one of the academies. Your certificate is issued automatically.' },
+  { title: 'NurseFaculty courses', category: 'Academic or Attendance', criteria: 'Your instructor issues your certificate when you have completed the course. You will receive a notice.' },
+  { title: 'Achievement badges', category: 'Achievement', criteria: 'Awarded automatically when you reach a target. See the Achievements tab.' },
 ];
 
 function formatDate(value) {
@@ -178,18 +175,21 @@ export default function CertificatesView({ session }) {
 
   useEffect(() => {
     if (!supabase || !session?.user?.id) return;
-    supabase
+    let active = true;
+    // Badges are awarded when the learner looks; a failure here must not hide existing certificates.
+    Promise.resolve(supabase.rpc('award_my_badges')).catch(() => null).then(() => supabase
       .from('user_certificates')
       .select('*')
       .eq('user_id', session.user.id)
-      .order('issued_at', { ascending: false })
+      .order('issued_at', { ascending: false }))
       .then(({ data }) => {
-        if (!data?.length) return;
+        if (!active || !data?.length) return;
         const formal = data.filter((item) => ['academic', 'professional', 'attendance'].includes(String(item.category || item.type).toLowerCase()));
         const achievement = data.filter((item) => !['academic', 'professional', 'attendance'].includes(String(item.category || item.type).toLowerCase()));
         setCerts(formal);
         setBadges(achievement);
       });
+    return () => { active = false; };
   }, [session]);
 
   const userName = session?.user?.user_metadata?.full_name ?? session?.user?.email?.split('@')[0];
@@ -243,8 +243,7 @@ export default function CertificatesView({ session }) {
 
       <div className="credential-stats">
         <StatCard label="Earned" value={certs.length + earnedBadges.length} tone="earned" />
-        <StatCard label="In Progress" value="3" tone="progress" />
-        <StatCard label="Available" value={AVAILABLE_CERTIFICATES.length + missingBadges.length} tone="available" />
+        <StatCard label="Badges to earn" value={missingBadges.length} tone="available" />
         <StatCard label="Expiring Soon" value={expiringSoon} tone="expiry" />
       </div>
 
@@ -281,6 +280,7 @@ export default function CertificatesView({ session }) {
                         <span>Issued: {formatDate(cert.issued_at)}</span>
                         <span>Credits: {cert.credit_hours ?? cert.metadata?.credit_hours ?? 'N/A'}</span>
                         <span>ID: {cert.verification_code || cert.certificate_number}</span>
+                        {cert.status === 'revoked' && <span style={{ color: '#8a2c21', fontWeight: 700 }}>Revoked{cert.revoke_reason ? `: ${cert.revoke_reason}` : ''}</span>}
                       </div>
                       <div className="credential-actions">
                         <button className="ghost-btn" onClick={() => setPreview(cert)}><ExternalLink size={13} /> View</button>
@@ -296,8 +296,8 @@ export default function CertificatesView({ session }) {
           </div>
 
           <aside className="credential-side-panel">
-            <h3>Available Certificates</h3>
-            {AVAILABLE_CERTIFICATES.map((item) => (
+            <h3>How certificates are issued</h3>
+            {HOW_CERTIFICATES_ARE_ISSUED.map((item) => (
               <div key={item.title} className="credential-available-row">
                 <strong>{item.title}</strong>
                 <span>{item.category}</span>

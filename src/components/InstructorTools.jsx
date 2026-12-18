@@ -40,6 +40,7 @@ import {
 } from '../services/supabase';
 import { JitsiRoom } from './JitsiRoom';
 import CourseAutoEnroll from './CourseAutoEnroll';
+import CourseCertificates from './CourseCertificates';
 import { useSubscription } from '../hooks/useSubscription';
 
 const TOPICS = ['Pharmacology', 'Medical-Surgical', 'NGN Case Studies', 'Maternal and Newborn', 'Mental Health', 'Pediatrics', 'Safety and Infection Control', 'Leadership and Management', 'Test Strategy', 'Lab Values'];
@@ -682,9 +683,9 @@ export default function InstructorTools({ session }) {
         <div className="instructor-dashboard-grid">
           {[
             ['Enrolled', activeStudents, Users, '#29b7a3'],
-            ['Pending Approval', pendingApprovals || 12, UserX, '#e3a72f'],
-            ['Completed', 145, GraduationCap, '#2367ff'],
-            ['Inactive', 18, Clock, '#ef5b52'],
+            ['Pending Approval', pendingApprovals, UserX, '#e3a72f'],
+            ['Completed', allRosterRows.filter((row) => row.status === 'completed').length, GraduationCap, '#2367ff'],
+            ['Removed or rejected', allRosterRows.filter((row) => ['removed', 'rejected'].includes(row.status)).length, Clock, '#ef5b52'],
           ].map(([label, value, Icon, color]) => (
             <div key={label} className="instructor-panel">
               <Icon size={22} color={color} />
@@ -729,26 +730,24 @@ export default function InstructorTools({ session }) {
 
       {tab === 'certificates' && (
         <div className="instructor-dashboard-grid">
-          {[
-            ['Issued', certificatesIssued, Award, '#29b7a3'],
-            ['Pending', 12, Clock, '#e3a72f'],
-            ['Revoked', 1, UserX, '#ef5b52'],
-          ].map(([label, value, Icon, color]) => (
-            <div key={label} className="instructor-panel">
-              <Icon size={22} color={color} />
-              <h3>{value}</h3>
-              <p className="instructor-muted">{label} certificates</p>
-            </div>
-          ))}
-          <div className="instructor-panel instructor-wide-panel">
-            <div className="instructor-panel-head"><h3>Course Certificate Workflow</h3><Award size={18} /></div>
-            <p className="instructor-muted">Preview certificates, approve pending issuances, reissue corrected certificates, revoke invalid credentials, and verify public certificate IDs.</p>
-            <div className="instructor-quick-actions">
-              <button className="ghost-btn" onClick={() => setMessage(activeCourse ? `Certificate preview uses the template configured for ${activeCourse.title}.` : 'Select a course to preview its certificate configuration.')}>Preview template</button>
-              <button className="ghost-btn" disabled title="Automatic eligibility and duplicate checks must complete before issuance is enabled">Issue pending</button>
-              <button className="ghost-btn" onClick={downloadCertificateReport}>Download report</button>
-            </div>
-          </div>
+          {!activeCourse ? (
+            <div className="instructor-panel instructor-wide-panel"><p className="instructor-muted">Create or select a course to issue certificates.</p></div>
+          ) : String(activeCourse.id).startsWith('demo-') ? (
+            <div className="instructor-panel instructor-wide-panel"><p className="instructor-muted">This is an example course. Certificates can be issued for real courses.</p></div>
+          ) : (
+            <>
+              <div className="instructor-panel instructor-wide-panel">
+                <label>Course
+                  <select value={activeCourse.id} onChange={(event) => setActiveCourseId(event.target.value)}>
+                    {courses.filter((course) => !String(course.id).startsWith('demo-')).map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
+                  </select></label>
+                <div className="instructor-quick-actions">
+                  <button className="ghost-btn" onClick={downloadCertificateReport}>Download report</button>
+                </div>
+              </div>
+              <CourseCertificates course={activeCourse} />
+            </>
+          )}
         </div>
       )}
 
