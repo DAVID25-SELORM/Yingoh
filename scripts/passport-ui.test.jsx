@@ -1,0 +1,76 @@
+// @vitest-environment jsdom
+// The Professional Passport screen.
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const store = vi.hoisted(() => ({ tables: {}, writes: [] }));
+vi.mock('../src/services/lifelong', () => ({
+  learningRequest: async (query) => {
+    const db = { from: (table) => {
+      const rows = () => store.tables[table] ?? [];
+      const read = { eq: () => read, maybeSingle: () => rows()[0] ?? null, then: (done) => done(rows()) };
+      return {
+        select: () => read,
+        insert: (row) => { store.writes.push(['insert', table, row]); store.tables[table] = [...rows(), { id: 'new', ...row }]; return null; },
+        upsert: (row) => { store.writes.push(['upsert', table, row]); store.tables[table] = [{ ...rows()[0], ...row }]; return null; },
+        update: (row) => ({ eq: (_, id) => { store.writes.push(['update', table, id, row]); return null; } }),
+        delete: () => ({ eq: (_, id) => { store.writes.push(['delete', table, id]); store.tables[table] = rows().filter((r) => r.id !== id); return null; } }),
+      };
+    } };
+    return query(db);
+  },
+}));
+import ProfessionalPassport from '../src/components/ProfessionalPassport';
+
+const session = { user: { id: 'u1', user_metadata: { full_name: 'Ama Mensah' } } };
+const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const open = () => render(<ProfessionalPassport session={session} onNavigate={() => {}} />);
+
+beforeEach(() => { store.tables = {}; store.writes = []; });
+afterEach(cleanup);
+
+describe('professional passport', () => {
+  it('starts empty and saves a registration with empty dates as null', async () => {
+    open();
+    fireEvent.click(await screen.findByLabelText('Add registration or licence'));
+    fireEvent.change(screen.getByLabelText('Regulator or body'), { target: { value: ' Council ' } });
+    const number = screen.getByLabelText(/Registration number/);
+    expect(number.type).toBe('password');
+    fireEvent.change(number, { target: { value: 'AB-99' } });
+    fireEvent.click(screen.getByText('Save'));
+    await screen.findByText('Number hidden');
+    expect(screen.queryByText('AB-99')).toBeNull();
+    expect(store.writes[0]).toEqual(['insert', 'passport_registrations', expect.objectContaining({ regulator: 'Council', registration_number: 'AB-99', issue_date: null, user_id: 'u1' })]);
+  });
+
+  it('labels sources, warns about expiry and hides badges and revoked certificates', async () => {
+    store.tables.passport_registrations = [{ id: 'r1', regulator: 'Council', category: 'Registered Nurse', expiry_date: inDays(38) }];
+    store.tables.user_certificates = [
+      { id: 'c1', title: 'NCLEX course', category: 'academic', status: 'active' },
+      { id: 'c2', title: 'Streak badge', category: 'achievement', status: 'active' },
+      { id: 'c3', title: 'Withdrawn', category: 'academic', status: 'revoked' },
+    ];
+    open();
+    await screen.findByText('NCLEX course');
+    expect(screen.getByText('NurseFaculty course completion')).toBeTruthy();
+    expect(screen.getByText('Entered by you')).toBeTruthy();
+    expect(screen.getByText('Registered Nurse: expires in 38 days')).toBeTruthy();
+    expect(screen.queryByText('Streak badge')).toBeNull();
+    expect(screen.queryByText('Withdrawn')).toBeNull();
+  });
+
+  it('turns reminders off and deletes only after confirming', async () => {
+    store.tables.passport_qualifications = [{ id: 'q1', title: 'BSc Nursing' }];
+    open();
+    fireEvent.click(await screen.findByLabelText(/Remind me in the app/));
+    await waitFor(() => expect(store.writes[0]).toEqual(['upsert', 'passport_profiles', { user_id: 'u1', reminders_enabled: false }]));
+    fireEvent.click(await screen.findByLabelText('Edit BSc Nursing'));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByText('Delete'));
+    expect(store.writes).toHaveLength(1);
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByText('Delete'));
+    await screen.findByText('Your nursing degrees and diplomas.');
+  });
+});

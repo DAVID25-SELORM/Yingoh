@@ -52,6 +52,7 @@ import CompetencyManagement from './components/CompetencyManagement';
 import CertificateVerification from './components/CertificateVerification';
 import LearningDashboard from './components/LearningDashboard';
 import ProfessionalCV from './components/ProfessionalCV';
+import ProfessionalPassport from './components/ProfessionalPassport';
 import DailyEmailSettings from './components/DailyEmailSettings';
 import DailyEmailAdmin from './components/DailyEmailAdmin';
 import DiagnosticView from './components/DiagnosticView';
@@ -381,17 +382,17 @@ function AccountAccess({ session, isPasswordRecovery, requested }) {
 // â”€â”€â”€ Navigation config â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const NAV = [
   { label: 'Learning Hub', icon: GraduationCap, group: 'learn' },
-  { label: 'CPD Centre', icon: BookOpen, group: 'learn', more: true },
   { label: 'Learning Catalog', icon: BookOpen, group: 'learn', more: true },
   { label: 'Nursing Question Bank', icon: ClipboardCheck, group: 'learn', more: true },
   { label: 'Educator Academy', icon: GraduationCap, group: 'learn', more: true },
   { label: 'Leadership Academy', icon: Users, group: 'learn', more: true },
   { label: 'Clinical Cases', icon: Stethoscope, group: 'learn', more: true },
   { label: 'Learning Analytics', icon: BarChart3, group: 'learn', more: true },
-  { label: 'Professional Passport', icon: FileBadge, group: 'learn', more: true },
+  { label: 'Professional Passport', icon: FileBadge, group: 'pro' },
+  { label: 'Clinical Competencies', viewKey: 'Competencies', icon: ClipboardCheck, group: 'pro' },
+  { label: 'CPD Centre', icon: BookOpen, group: 'pro' },
   { label: 'Career Hub', icon: GraduationCap, group: 'learn', more: true },
   { label: 'Professional CV', icon: FileBadge, group: 'learn', more: true },
-  { label: 'Competencies', icon: ClipboardCheck, group: 'learn', more: true },
   { label: 'Learning Content', icon: BookOpen, group: 'admin' },
   { label: 'Dashboard', icon: LayoutDashboard, group: 'learn' },
   { label: 'Questions', icon: ClipboardCheck, group: 'learn' },
@@ -697,6 +698,7 @@ function App() {
   const [navExpanded, setNavExpanded] = useState(false);
   const learnNav = (navExpanded || isActiveInMore) ? [...learnNavCore, ...learnNavMore] : learnNavCore;
   const manageNav = NAV.filter((n) => n.group === 'manage');
+  const proNav = NAV.filter((n) => n.group === 'pro');
   const effectiveRoles = supportView?.roles?.length ? supportView.roles : roles;
   const isInstructor = effectiveRoles.includes('instructor');
   const isFinance = effectiveRoles.includes('finance');
@@ -799,6 +801,19 @@ function App() {
           >
             {navExpanded ? '▲ Less' : `▼ More (${learnNavMore.length})`}
           </button>
+          <div className="nav-group-label" style={{ marginTop: 8 }}>PROFESSIONAL DEVELOPMENT</div>
+          {proNav.map(({ label, icon: Icon, viewKey }) => {
+            const key = viewKey ?? label;
+            return (
+              <button
+                key={key}
+                className={activeView === key ? 'nav-active' : ''}
+                onClick={() => navigateTo(key)}
+              >
+                <Icon size={18} />{label}
+              </button>
+            );
+          })}
           <div className="nav-group-label" style={{ marginTop: 8 }}>MANAGE</div>
           {manageNav.map(({ label, icon: Icon }) => (
             <button
@@ -909,7 +924,8 @@ function App() {
           }}
         >
         {activeView === 'Dashboard' && <LearningDashboard session={session} onNavigate={setActiveView} />}
-        {['Learning Hub', 'CPD Centre', 'Educator Academy', 'Leadership Academy', 'Clinical Cases', 'Learning Analytics', 'Professional Passport', 'Career Hub', 'Learning Catalog', 'Nursing Question Bank'].includes(activeView) && <LifelongLearning key={`${session.user.id}-${activeView}`} session={session} view={activeView} onNavigate={navigateTo} />}
+        {['Learning Hub', 'CPD Centre', 'Educator Academy', 'Leadership Academy', 'Clinical Cases', 'Learning Analytics', 'Career Hub', 'Learning Catalog', 'Nursing Question Bank'].includes(activeView) && <LifelongLearning key={`${session.user.id}-${activeView}`} session={session} view={activeView} onNavigate={navigateTo} />}
+        {activeView === 'Professional Passport' && <ProfessionalPassport key={session.user.id} session={session} onNavigate={navigateTo} />}
         {activeView === 'Professional CV' && <ProfessionalCV session={session} />}
         {activeView === 'Competencies' && <CompetencyManagement session={session} />}
         {activeView === 'Learning Content' && canAccessView('Learning Content') && <LearningAdmin session={session} />}
