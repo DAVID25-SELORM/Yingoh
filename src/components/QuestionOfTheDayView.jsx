@@ -4,6 +4,8 @@ import { supabase } from '../services/supabase';
 import { SubscriptionGate } from './SubscriptionGate';
 import AnswerExplanation from './AnswerExplanation';
 
+const CLOSED = 'That daily question has closed. Each one is open only on its own day.';
+
 function QuestionOfTheDayContent({ session, deliveryId }) {
   const userId = session?.user?.id;
   const [loading, setLoading] = useState(true);
@@ -23,7 +25,8 @@ function QuestionOfTheDayContent({ session, deliveryId }) {
       if (deliveryId) {
         const { data, error } = await supabase.rpc('get_daily_delivery', { p_id: deliveryId });
         if (!mounted) return;
-        if (error || !data) setError('This assigned question is unavailable for your account.');
+        if (error?.message?.includes('has closed')) setError(CLOSED);
+        else if (error || !data) setError('This assigned question is unavailable for your account.');
         else {
           setDailyQuestion({ id: data.id, date: data.scheduled_date });
           setQuestion(data.question);
@@ -83,7 +86,7 @@ function QuestionOfTheDayContent({ session, deliveryId }) {
         if (error) throw error;
         setQuestion(data.question);
         setAttempt({ answer: data.selected_answer, is_correct: data.is_correct });
-      } catch { setError('Could not submit this answer. Please reload and try again.'); }
+      } catch (failure) { setError(failure?.message?.includes('has closed') ? CLOSED : 'Could not submit this answer. Please reload and try again.'); }
       finally { setSubmitting(false); }
       return;
     }
@@ -118,7 +121,12 @@ function QuestionOfTheDayContent({ session, deliveryId }) {
   }
 
   if (error) {
-    return <section className="content-band"><div className="form-message" style={{ color: '#8a2c21' }}>{error}</div></section>;
+    return (
+      <section className="content-band">
+        <div className="form-message" style={{ color: '#8a2c21' }}>{error}</div>
+        {error === CLOSED && <a className="primary-btn" href="/#/Question%20of%20the%20Day">Go to today's question</a>}
+      </section>
+    );
   }
 
   if (!question || !dailyQuestion) {

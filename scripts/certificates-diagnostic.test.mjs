@@ -109,6 +109,17 @@ test('badges, certificates and the diagnostic form builder', { timeout: 900000 }
     // after a revocation the corrected certificate can be issued
     assert.match(await issue(INSTRUCTOR, STUDENT, COURSE, { grade: 'Distinction' }), /^[0-9a-f-]{36}$/);
 
+    // ---- earlier daily questions are closed ----
+    const ids = (await sql(`select id from questions where status='published' and question_type='mcq' order by id limit 2;`, 'fresh')).split('\n');
+    const delivery = (offset, question) => sql(`insert into daily_question_deliveries(user_id,question_id,scheduled_date,timezone,status,scheduled_for)
+      values('${STUDENT}','${question}',(now() at time zone 'Africa/Accra')::date - ${offset},'Africa/Accra','sent',now()) returning id;`, 'fresh');
+    const today = await delivery(0, ids[0]), yesterday = await delivery(1, ids[1]);
+    assert.match(await as(STUDENT, `select public.get_daily_delivery('${today}')::text;`), /"prompt"/);
+    await assert.rejects(as(STUDENT, `select public.get_daily_delivery('${yesterday}');`), /has closed/);
+    await assert.rejects(as(STUDENT, `select public.answer_daily_delivery('${yesterday}', array['a']);`), /has closed/);
+    await sql(`update daily_question_deliveries set answered_at=now(), selected_answer='{"ids":["a"]}', is_correct=false where id='${yesterday}';`, 'fresh');
+    await assert.rejects(as(STUDENT, `select public.get_daily_delivery('${yesterday}');`), /has closed/, 'answered ones are closed too');
+
     // ---- diagnostic form builder ----
     const eligible = Number(await sql(`select count(*) from questions q where public.diagnostic_question_ok(q);`, 'fresh'));
     assert.ok(eligible > 200, `enough reviewed questions to build a form (${eligible})`);

@@ -48,6 +48,12 @@ it('foreign delivery reports unavailable without leaking question content', asyn
   render(<QuestionOfTheDayView session={session} deliveryId="foreign" />);
   await screen.findByText('This assigned question is unavailable for your account.');
 });
+it('an earlier day\'s link says it has closed and points to today', async () => {
+  mock.rpc.mockResolvedValue({data:null,error:{message:'This daily question has closed'}});
+  render(<QuestionOfTheDayView session={session} deliveryId="old" />);
+  await screen.findByText(/That daily question has closed/);
+  expect(screen.getByText("Go to today's question").getAttribute('href')).toBe('/#/Question%20of%20the%20Day');
+});
 const row=(o={})=>({id:'r1',full_name:'Jane Smith',email:'jane@example.com',question_id:'q-1',scheduled_date:'2026-09-21',scheduled_for:'2026-09-21T08:00:00Z',timezone:'Africa/Accra',status:'sent',sent_at:'2026-09-21T08:01:00Z',answered_at:null,is_correct:null,retry_count:0,last_error:null,retryable:false,...o});
 const payload=(o={})=>({enabled:true,metrics:{total:4,scheduled:1,sent:2,pending:1,failed:1,answered:1,correct:1,incorrect:0},rows:[row()],filtered_total:120,health:{retry_pending:0,permanent_failures:1,invalid_recipients:0,unknown_outcome:0,last_sent_at:'2026-09-21T08:01:00Z',opted_in_recipients:900},recent:[{id:'a',full_name:'John Doe',status:'answered',is_correct:true,activity_at:'2026-09-21T08:14:00Z'}],...o});
 const openTab=async name=>fireEvent.click(await screen.findByRole('tab',{name}));
