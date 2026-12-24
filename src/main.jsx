@@ -205,7 +205,7 @@ function AdminConsole() {
   );
 }
 
-function AccountAccess({ session, isPasswordRecovery }) {
+function AccountAccess({ session, isPasswordRecovery, requested }) {
   const [mode, setMode] = useState('signin');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -225,6 +225,13 @@ function AccountAccess({ session, isPasswordRecovery }) {
       setMessage('Enter a new password to finish resetting your account.');
     }
   }, [isPasswordRecovery]);
+
+  // The landing page links ask for a particular tab; a password reset in progress is left alone.
+  useEffect(() => {
+    if (!requested || isPasswordRecovery) return;
+    setMode(requested.mode);
+    setMessage('');
+  }, [requested, isPasswordRecovery]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -292,11 +299,11 @@ function AccountAccess({ session, isPasswordRecovery }) {
       <div className="section-title"><h2>Account Access</h2><LockKeyhole size={22} /></div>
       <div className="account-layout">
         <div className="account-panel">
-          <span className="eyebrow">{userEmail ? 'Your account' : 'Welcome back'}</span>
+          <span className="eyebrow">{userEmail ? 'Your account' : mode === 'signup' ? 'Get started' : 'Welcome back'}</span>
           <h3>{userEmail ? 'Session active' : mode === 'signup' ? 'Create account' : 'Sign in to NurseFaculty'}</h3>
           <p>{userEmail
             ? 'Manage your NurseFaculty session and account security.'
-            : 'Sign in to continue your personalized NCLEX preparation.'}
+            : mode === 'signup' ? 'Create your account to begin your NCLEX preparation.' : 'Sign in to continue your personalized NCLEX preparation.'}
           </p>
           {userEmail ? (
             mode === 'updatePassword' ? (
@@ -462,6 +469,8 @@ const INSTRUCTOR_VIEWS = new Set(['Instructors', 'Announcements', 'Classroom', '
 const REVIEWER_VIEWS = new Set(['Content Review', 'AdminQuestions']);
 
 function PublicLanding({ isPasswordRecovery }) {
+  // A new object on every click, so the same link works again after the visitor switches tabs.
+  const [requested, setRequested] = useState(null);
   return (
     <main className="public-site">
       <header className="public-header">
@@ -469,7 +478,7 @@ function PublicLanding({ isPasswordRecovery }) {
           <img src="/nursefaculty-mark.png" alt="" />
           <span><strong>NurseFaculty</strong><small>Learn. Practice. Grow.</small></span>
         </a>
-        <a className="public-signin-link" href="#signin">Sign in</a>
+        <a className="public-signin-link" href="#signin" onClick={() => setRequested({ mode: 'signin' })}>Sign in</a>
       </header>
 
       <section className="public-hero" id="top">
@@ -478,7 +487,7 @@ function PublicLanding({ isPasswordRecovery }) {
           <h1>From NCLEX confidence to lifelong nursing growth.</h1>
           <p>Prepare for NCLEX with questions, rationales and guided practice. Continue your learning journey with clinical education, CPD records and professional development.</p>
           <div className="public-hero-actions">
-            <a className="public-primary-link" href="#signin">Start studying</a>
+            <a className="public-primary-link" href="#signin" onClick={() => setRequested({ mode: 'signup' })}>Start studying</a>
             <a className="public-secondary-link" href="#why-nursefaculty">Explore NurseFaculty</a>
           </div>
           <div className="public-trust-row">
@@ -528,7 +537,7 @@ function PublicLanding({ isPasswordRecovery }) {
           <h2>Ready when you are.</h2>
           <p>Sign in to continue, or create an account and begin building your personalized study plan.</p>
         </div>
-        <AccountAccess session={null} isPasswordRecovery={isPasswordRecovery} />
+        <AccountAccess session={null} isPasswordRecovery={isPasswordRecovery} requested={requested} />
       </section>
 
       <footer className="public-footer">
