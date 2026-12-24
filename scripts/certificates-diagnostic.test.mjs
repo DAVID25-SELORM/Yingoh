@@ -115,6 +115,8 @@ test('badges, certificates and the diagnostic form builder', { timeout: 900000 }
     assert.equal(await sql(`select count(*) from questions where source_batch='diagnostic-calculations-01' and status='draft' and clinical_review_status='pending';`, 'fresh'), '10',
       'the ten calculation questions are drafts awaiting review');
     assert.equal(await sql(`select count(*) from questions q where source_batch='diagnostic-calculations-01' and public.diagnostic_question_ok(q);`, 'fresh'), '0', 'drafts cannot be used before review');
+    assert.equal(await sql(`select string_agg(n::text,',' order by k) from (select correct_answer->'ids'->>0 k, count(*) n from questions where source_batch='diagnostic-calculations-01' group by 1) d;`, 'fresh'), '3,2,2,3', 'correct answers are spread over A to D');
+    assert.equal(await sql(`select count(*) from questions q where source_batch='diagnostic-calculations-01' and (q.option_explanations->(q.correct_answer->'ids'->>0)->>'is_correct') = 'true' and (select count(*) from jsonb_each(q.option_explanations) e where e.value->>'is_correct' = 'true') = 1;`, 'fresh'), '10', 'explanations follow their options');
     const builder = await readFile(new URL('../supabase/content/build-diagnostic-draft.sql', import.meta.url), 'utf8');
     await sql(builder, 'fresh');
     await sql(builder, 'fresh'); // running it twice changes nothing
