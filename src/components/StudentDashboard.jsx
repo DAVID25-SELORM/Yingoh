@@ -1,14 +1,10 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Activity, AlertTriangle, Bell, Brain, CalendarDays, CheckCircle2, ChevronRight,
-  Flame, PlayCircle, Sparkles, Target, TrendingUp,
+  Activity, Brain, CheckCircle2, ChevronRight, Flame, PlayCircle, Target, TrendingUp,
 } from 'lucide-react';
-import dashboardImage from '../assets/nclex-dashboard.webp';
 import { calculatePassProbability, getRecentAttempts, getStudyPlan, getUserProgress } from '../services/supabase';
 import { UpgradeCTA } from './SubscriptionGate';
 import { useSubscription } from '../hooks/useSubscription';
-
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 const EMPTY_CORRECTION_PLAN = { total: 0, missed: 0, accuracy: 0, weakTopics: [], tasks: [] };
 
@@ -52,40 +48,60 @@ function getRecentCorrectionPlan(attempts) {
   };
 }
 
-function PassProbabilityGauge({ value, hasData = true }) {
-  const color = value >= 75 ? '#29b7a3' : value >= 55 ? '#e3a72f' : '#e85d4f';
-  const label = value >= 75 ? 'High' : value >= 55 ? 'Moderate' : 'Developing';
-  const pct = Math.min(100, Math.max(0, value));
+function greeting(isNew, name) {
+  const hour = new Date().getHours();
+  const hello = isNew ? 'Welcome' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  return name ? `${hello}, ${name}` : hello;
+}
+
+function topicColor(pct) {
+  return pct >= 72 ? '#29b7a3' : pct >= 60 ? '#e3a72f' : '#e85d4f';
+}
+
+function ReadinessRing({ value }) {
   const circumference = 2 * Math.PI * 40;
-  const offset = circumference - (pct / 100) * circumference;
+  const hasValue = value !== null;
   return (
-    <div className="pass-gauge">
-      <svg width="100" height="100" viewBox="0 0 100 100">
-        <circle cx="50" cy="50" r="40" fill="none" stroke="#edf2f1" strokeWidth="10" />
+    <svg className="sd-ring" viewBox="0 0 100 100" role="img" aria-label={hasValue ? `Pass probability ${value}%` : 'Pass probability not available yet'}>
+      <circle cx="50" cy="50" r="40" fill="none" stroke="#2c7a6e" strokeWidth="10" />
+      {hasValue && (
         <circle
-          cx="50" cy="50" r="40" fill="none" stroke={color} strokeWidth="10"
-          strokeDasharray={circumference} strokeDashoffset={offset}
-          strokeLinecap="round" transform="rotate(-90 50 50)"
-          style={{ transition: 'stroke-dashoffset 0.8s ease' }}
+          cx="50" cy="50" r="40" fill="none" stroke="#5fe0c9" strokeWidth="10" strokeLinecap="round"
+          strokeDasharray={`${(Math.min(100, value) / 100) * circumference} ${circumference}`}
+          transform="rotate(-90 50 50)"
         />
-        <text x="50" y="46" textAnchor="middle" fontSize="16" fontWeight="800" fill={color}>{hasData ? `${value}%` : '—'}</text>
-        <text x="50" y="62" textAnchor="middle" fontSize="9" fill="#8a999c">{hasData ? label : 'No data'}</text>
-      </svg>
-      <span>Pass Probability</span>
+      )}
+      <text x="50" y="51" textAnchor="middle" fontSize="21" fontWeight="700" fill="#fff">{hasValue ? `${value}%` : '—'}</text>
+      <text x="50" y="66" textAnchor="middle" fontSize="10" fill="#c3e9e1">{hasValue ? 'readiness' : 'not yet'}</text>
+    </svg>
+  );
+}
+
+function Stat({ icon: Icon, tone, label, value, children }) {
+  return (
+    <div className="sd-card">
+      <span className={`sd-icon sd-icon-${tone}`}><Icon size={19} /></span>
+      <span className="sd-label">{label}</span>
+      <strong className="sd-number">{value}</strong>
+      {children}
     </div>
   );
 }
 
 function WeeklyActivity({ data }) {
   const max = Math.max(...data, 1);
+  // The last bar is today, so label each bar with its real weekday.
+  const days = data.map((_, i) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (data.length - 1 - i));
+    return i === data.length - 1 ? 'Today' : date.toLocaleDateString('en-US', { weekday: 'short' });
+  });
   return (
-    <div className="activity-bars">
-      {data.map((val, i) => (
-        <div key={i} className="activity-bar-col">
-          <div className="activity-bar-track">
-            <div className="activity-bar-fill" style={{ height: `${(val / max) * 100}%` }} title={`${val} questions`} />
-          </div>
-          <span>{DAYS[i]}</span>
+    <div className="sd-chart">
+      {data.map((count, i) => (
+        <div key={days[i]} className="sd-chart-col" title={`${count} questions`}>
+          <div className="sd-chart-track"><div className="sd-chart-bar" style={{ height: `${(count / max) * 100}%` }} /></div>
+          <span>{days[i]}</span>
         </div>
       ))}
     </div>
@@ -94,9 +110,11 @@ function WeeklyActivity({ data }) {
 
 export default function StudentDashboard({ session, onNavigate }) {
   const subscription = useSubscription(session);
-  const [passProbability, setPassProbability] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const [passProbability, setPassProbability] = useState(null);
   const [streak, setStreak] = useState(0);
-  const [doneToday, setDoneToday] = useState(0);
+  const [savedToday, setSavedToday] = useState(0);
+  const [attemptsToday, setAttemptsToday] = useState(null);
   const [dailyTarget, setDailyTarget] = useState(25);
   const [examDate, setExamDate] = useState(null);
   const [daysUntilExam, setDaysUntilExam] = useState(null);
@@ -110,208 +128,163 @@ export default function StudentDashboard({ session, onNavigate }) {
     getUserProgress(userId).then(({ data }) => {
       if (!data) return;
       setStreak(data.current_streak ?? 0);
-      setDoneToday(data.daily_goal_completed ?? 0);
+      setSavedToday(data.daily_goal_completed ?? 0);
       setDailyTarget(data.daily_goal_target ?? 25);
     });
 
-    getRecentAttempts(userId, 75).then(({ data }) => {
-      if (data?.length) {
-        const prob = calculatePassProbability(data);
-        if (prob !== null) setPassProbability(prob);
-        const today = new Date().toDateString();
-        const todayCount = data.filter((a) => new Date(a.created_at).toDateString() === today).length;
-        setDoneToday(todayCount);
-        setCorrectionPlan(getRecentCorrectionPlan(data));
-        const start = new Date();
-        start.setHours(0, 0, 0, 0);
-        const days = Array(7).fill(0);
-        data.forEach((attempt) => {
-          const diff = Math.floor((start - new Date(new Date(attempt.created_at).setHours(0, 0, 0, 0))) / 86400000);
-          if (diff >= 0 && diff < 7) days[6 - diff] += 1;
-        });
-        setWeeklyActivity(days);
-      } else {
-        setCorrectionPlan(EMPTY_CORRECTION_PLAN);
-        setWeeklyActivity(Array(7).fill(0));
-      }
+    // 500 so that "this week" is not cut off; scores still use the latest 75.
+    getRecentAttempts(userId, 500).then(({ data, error }) => {
+      if (error) return;
+      const attempts = data ?? [];
+      const recent = attempts.slice(0, 75);
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const days = Array(7).fill(0);
+      attempts.forEach((attempt) => {
+        const diff = Math.round((start - new Date(attempt.created_at).setHours(0, 0, 0, 0)) / 86400000);
+        if (diff >= 0 && diff < 7) days[6 - diff] += 1;
+      });
+      setPassProbability(calculatePassProbability(recent));
+      setCorrectionPlan(getRecentCorrectionPlan(recent));
+      setAttemptsToday(attempts.length ? days[6] : null);
+      setWeeklyActivity(days);
+      setLoaded(true);
     });
 
     getStudyPlan(userId).then(({ data }) => {
-      if (data) {
-        setDailyTarget(data.daily_question_target);
-        setExamDate(data.exam_date);
-        const days = Math.ceil((new Date(data.exam_date) - new Date()) / 86400000);
-        setDaysUntilExam(Math.max(0, days));
-      }
+      if (!data) return;
+      if (data.daily_question_target) setDailyTarget(data.daily_question_target);
+      if (!data.exam_date) return;
+      setExamDate(data.exam_date);
+      setDaysUntilExam(Math.max(0, Math.ceil((new Date(data.exam_date) - new Date()) / 86400000)));
     });
   }, [session]);
 
-  const goalPct = Math.min(100, Math.round((doneToday / dailyTarget) * 100));
+  const doneToday = attemptsToday ?? savedToday;
+  const goalPct = dailyTarget ? Math.min(100, Math.round((doneToday / dailyTarget) * 100)) : 0;
+  const remaining = Math.max(0, dailyTarget - doneToday);
   const hasPerformance = correctionPlan.total > 0;
-  const topicRows = correctionPlan.weakTopics.map((topic) => ({
-    label: topic.topic,
-    score: topic.pct,
-    status: topic.pct >= 72 ? 'On track' : 'Needs focus',
-    color: topic.pct >= 72 ? '#29b7a3' : topic.pct >= 60 ? '#e3a72f' : '#e85d4f',
-  }));
+  const isNew = loaded && !hasPerformance;
+  const weakest = correctionPlan.weakTopics.find((topic) => topic.missed > 0);
+  const firstName = session?.user?.user_metadata?.full_name?.trim().split(/\s+/)[0];
+
+  let heroTitle = 'Your study day';
+  let heroText = 'Practice questions and track your readiness.';
+  if (isNew) {
+    heroTitle = 'Take your first practice set';
+    heroText = 'Answer a few questions. Your readiness picture starts from your real results.';
+  } else if (loaded) {
+    heroTitle = remaining
+      ? `${remaining} question${remaining === 1 ? '' : 's'} to finish today's goal`
+      : "Today's goal is done";
+    heroText = weakest
+      ? `Start with ${weakest.topic}, where you have missed the most.`
+      : 'Try some harder questions or a timed exam.';
+  }
 
   return (
-    <section className="view-grid">
-      <div className="hero-panel">
-        <img src={dashboardImage} alt="Nursing students preparing for NCLEX" />
-        <div className="hero-copy">
-          <span className="hero-brand"><img src="/nursefaculty-mark.png" alt="" /> NurseFaculty NCLEX Preparation</span>
-          <h1>Adaptive NCLEX prep, live coaching, and progress intelligence.</h1>
-          <p>Personalized study plans, clinical reasoning practice, and readiness tracking for NCLEX candidates.</p>
-          <div className="hero-actions">
-            <button className="primary-btn" onClick={() => onNavigate('Questions')}>
-              <PlayCircle size={18} /> Start practicing
-            </button>
-            <button className="primary-btn" style={{ background: '#1a2e3b', borderColor: '#1a2e3b' }} onClick={() => onNavigate('Exam')}>
-              <Target size={18} /> Take Exam
-            </button>
-            <button className="icon-btn" aria-label="Notifications"><Bell size={19} /></button>
-          </div>
-        </div>
+    <section className="sd">
+      <div className="sd-greeting">
+        <h1>{greeting(isNew, firstName)}</h1>
+        <p>{new Date().toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       </div>
 
-      {/* Key metrics */}
-      <div className="metrics-row">
-        <div className="metric">
-          <span>Pass Probability</span>
-          <strong style={{ color: passProbability >= 75 ? '#135f55' : passProbability >= 55 ? '#875f08' : '#8a2c21' }}>
-            {hasPerformance ? `${passProbability}%` : '—'}
-          </strong>
-          <small>Based on recent performance</small>
-        </div>
-        <div className="metric metric-coral">
-          <span>Daily Goal</span>
-          <strong>{doneToday}/{dailyTarget}</strong>
-          <small>
-            <div className="progress-track" style={{ marginTop: 4 }}>
-              <span style={{ width: `${goalPct}%` }} />
+      <div className="sd-top">
+        <div className="sd-hero">
+          <div>
+            <h2>{heroTitle}</h2>
+            <p>{heroText}</p>
+            <div className="sd-actions">
+              <button className="sd-btn sd-btn-light" onClick={() => onNavigate('Questions')}>
+                <PlayCircle size={17} /> Start practicing
+              </button>
+              {isNew ? (
+                <button className="sd-btn sd-btn-outline" onClick={() => onNavigate('Planner')}>Set exam date</button>
+              ) : (
+                <button className="sd-btn sd-btn-outline" onClick={() => onNavigate('Exam')}>
+                  <Target size={17} /> Take exam
+                </button>
+              )}
             </div>
-          </small>
-        </div>
-        <div className="metric metric-gold">
-          <span>Study Streak</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <strong>{streak}</strong>
-            <Flame size={22} color="#e3a72f" />
           </div>
-          <small>Days in a row — keep it up!</small>
+          <ReadinessRing value={hasPerformance ? passProbability : null} />
         </div>
-        <div className="metric metric-violet">
-          <span>Exam Countdown</span>
-          <strong>{daysUntilExam ?? '—'}</strong>
-          <small>{examDate ? `days until ${new Date(examDate).toLocaleDateString()}` : 'Set your exam date in Planner'}</small>
+
+        <div className="sd-card sd-exam">
+          <strong className="sd-countdown">{daysUntilExam ?? '—'}</strong>
+          {examDate
+            ? <span className="sd-label">days to your exam</span>
+            : <button className="sd-link" onClick={() => onNavigate('Planner')}>Set your exam date in Planner</button>}
+          {subscription.isBasic && (
+            <div className="sd-daily">
+              <h3>Question of the day</h3>
+              <p className="sd-label">A new question with a full rationale.</p>
+              <button className="sd-btn sd-btn-tint" onClick={() => onNavigate('Question of the Day')}>
+                Answer today's question <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
-      <div className="split-layout">
-        {/* Weak Area Planner */}
-        <section className="surface">
-          <div className="section-title">
-            <h2>Weak Area Planner</h2>
-            <Sparkles size={20} />
-          </div>
-          {topicRows.map((topic) => (
-            <div className="topic-row" key={topic.label}>
-              <div>
-                <strong>{topic.label}</strong>
-                <span>{topic.status}</span>
-              </div>
-              <div className="progress-track" aria-label={`${topic.score}%`}>
-                <span style={{ width: `${topic.score}%`, background: `linear-gradient(90deg, ${topic.color}, ${topic.color}aa)` }} />
-              </div>
-              <b>{topic.score}%</b>
+      <div className="sd-stats">
+        <Stat icon={Target} tone="coral" label="Daily goal" value={`${doneToday}/${dailyTarget}`}>
+          <div className="sd-bar"><span style={{ width: `${goalPct}%`, background: '#e85d4f' }} /></div>
+        </Stat>
+        <Stat icon={Flame} tone="gold" label="Study streak" value={streak}>
+          <span className="sd-label">{streak === 1 ? 'day' : 'days'} in a row</span>
+        </Stat>
+        <Stat icon={CheckCircle2} tone="teal" label="Recent accuracy" value={hasPerformance ? `${correctionPlan.accuracy}%` : '—'}>
+          <span className="sd-label">{hasPerformance ? `last ${correctionPlan.total} answers` : 'no answers yet'}</span>
+        </Stat>
+        <Stat icon={Activity} tone="violet" label="This week" value={weeklyActivity.reduce((a, b) => a + b, 0)}>
+          <span className="sd-label">questions</span>
+        </Stat>
+      </div>
+
+      <div className="sd-pair">
+        <section className="sd-card">
+          <h3>Weak areas</h3>
+          {correctionPlan.weakTopics.map((topic) => (
+            <div className="sd-topic" key={topic.topic}>
+              <div><span>{topic.topic}</span><strong>{topic.pct}%</strong></div>
+              <div className="sd-bar"><span style={{ width: `${topic.pct}%`, background: topicColor(topic.pct) }} /></div>
             </div>
           ))}
-          {!topicRows.length && <p className="empty-state">Complete a few practice questions and your focus areas will appear here.</p>}
-          <button className="ghost-btn" style={{ marginTop: 14, width: '100%' }} onClick={() => onNavigate('Analytics')}>
-            <TrendingUp size={16} /> View full analytics
+          {!correctionPlan.weakTopics.length && (
+            <p className="sd-label">{hasPerformance ? 'No weak topics in your recent answers.' : 'Your focus topics appear here after a few questions.'}</p>
+          )}
+          <button className="sd-link" onClick={() => onNavigate('Analytics')}>
+            <TrendingUp size={15} /> View full analytics
           </button>
         </section>
 
-        <div style={{ display: 'grid', gap: 16 }}>
-          {/* Pass probability gauge */}
-          <section className="surface" style={{ display: 'flex', alignItems: 'center', gap: 18 }}>
-            <PassProbabilityGauge value={passProbability} hasData={hasPerformance} />
-            <div>
-              <strong style={{ display: 'block', marginBottom: 6 }}>NCLEX Readiness</strong>
-              <p style={{ margin: 0, color: '#5b6d72', fontSize: '0.9rem', lineHeight: 1.5 }}>
-                {!hasPerformance
-                  ? 'Start with a short practice set. NurseFaculty will build your readiness picture from your real results.'
-                  : passProbability >= 75
-                  ? 'You are on track to pass. Keep up your study pace and focus on NGN case studies.'
-                  : passProbability >= 55
-                    ? 'Good progress. Prioritize weak areas daily and aim for 72%+ on practice tests.'
-                    : 'Focus on high-yield topics and increase daily question count. Consider coaching sessions.'}
-              </p>
-            </div>
-          </section>
-
-          {/* Weekly activity */}
-          <section className="surface">
-            <div className="section-title">
-              <h2>This Week</h2>
-              <Activity size={20} />
-            </div>
-            <WeeklyActivity data={weeklyActivity} />
-            <div style={{ marginTop: 10, color: '#607478', fontSize: '0.88rem' }}>
-              {weeklyActivity.reduce((a, b) => a + b, 0)} questions this week
-            </div>
-          </section>
-
-          {/* Today's correction plan */}
-          <section className="surface dashboard-correction-plan">
-            <div className="section-title">
-              <h2>Today&apos;s Correction Plan</h2>
-              <AlertTriangle size={20} />
-            </div>
-            {hasPerformance ? <><div className="dashboard-correction-score">
-              <div>
-                <span>Recent Accuracy</span>
-                <strong className={correctionPlan.accuracy >= 72 ? 'metric-good-text' : 'metric-risk-text'}>{correctionPlan.accuracy}%</strong>
-              </div>
-              <div>
-                <span>Missed</span>
-                <strong className={correctionPlan.missed ? 'metric-risk-text' : 'metric-good-text'}>{correctionPlan.missed}</strong>
-              </div>
-            </div>
-            <div className="dashboard-correction-topics">
-              {correctionPlan.weakTopics.map((topic) => (
-                <span key={topic.topic}>{topic.topic} <b>{topic.pct}%</b></span>
-              ))}
-            </div>
-            <ul className="dashboard-task-list">
-              {correctionPlan.tasks.map((task) => <li key={task}>{task}</li>)}
-            </ul>
-            <div className="dashboard-correction-actions">
-              <button className="primary-btn" onClick={() => onNavigate('Questions')}>
-                <Target size={16} /> Practice
-              </button>
-              <button className="ghost-btn" onClick={() => onNavigate('Study Coach')}>
-                <Brain size={16} /> Ask Coach
-              </button>
-            </div></> : <div className="empty-state">Your personalized correction plan will appear after your first practice session.</div>}
-          </section>
-        </div>
+        <section className="sd-card">
+          <h3>Last 7 days</h3>
+          {weeklyActivity.some(Boolean)
+            ? <WeeklyActivity data={weeklyActivity} />
+            : <p className="sd-label">Your daily practice will show here.</p>}
+        </section>
       </div>
 
-      {/* Question of the Day */}
-      {subscription.isBasic ? (
-        <section className="surface qotd-card">
-          <div className="qotd-card-icon"><CalendarDays size={22} /></div>
-          <div className="qotd-card-body">
-            <strong>Question of the Day</strong>
-            <p>A fresh NCLEX question every day — answer it, see instantly whether you're right, then get a full rationale.</p>
-          </div>
-          <button className="primary-btn" onClick={() => onNavigate('Question of the Day')}>
-            Answer Today's Question <ChevronRight size={16} />
-          </button>
-        </section>
-      ) : (
+      <section className="sd-card">
+        <h3>Today&apos;s correction plan</h3>
+        {hasPerformance ? (
+          <>
+            <ul className="sd-tasks">
+              {correctionPlan.tasks.map((task) => <li key={task}>{task}</li>)}
+            </ul>
+            <div className="sd-actions">
+              <button className="primary-btn" onClick={() => onNavigate('Questions')}><Target size={16} /> Practice</button>
+              <button className="ghost-btn" onClick={() => onNavigate('Study Coach')}><Brain size={16} /> Ask Coach</button>
+            </div>
+          </>
+        ) : (
+          <p className="sd-label">Your personalized correction plan will appear after your first practice session.</p>
+        )}
+      </section>
+
+      {!subscription.isBasic && (
         <UpgradeCTA
           session={session}
           requiredPlan="basic"
@@ -319,32 +292,6 @@ export default function StudentDashboard({ session, onNavigate }) {
           style={{ marginBottom: 0 }}
         />
       )}
-
-      {/* Quick actions */}
-      <section className="surface">
-        <div className="section-title"><h2>Quick Actions</h2></div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 10 }}>
-          {[
-            { label: 'Practice Questions', view: 'Questions', icon: CheckCircle2, color: '#29b7a3' },
-            { label: 'Timed Exam', view: 'Exam', icon: Target, color: '#e85d4f' },
-            { label: 'Flashcards', view: 'Flashcards', icon: Brain, color: '#6750a4' },
-            { label: 'Study Planner', view: 'Planner', icon: CalendarDays, color: '#e3a72f' },
-            { label: 'My Notebook', view: 'Notebook', icon: Sparkles, color: '#29b7a3' },
-            { label: 'Analytics', view: 'Analytics', icon: TrendingUp, color: '#e85d4f' },
-          ].map(({ label, view, icon: Icon, color }) => (
-            <button
-              key={label}
-              className="quick-action-btn"
-              onClick={() => onNavigate(view)}
-              style={{ '--qa-color': color }}
-            >
-              <Icon size={20} />
-              <span>{label}</span>
-              <ChevronRight size={14} />
-            </button>
-          ))}
-        </div>
-      </section>
     </section>
   );
 }
