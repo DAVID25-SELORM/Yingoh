@@ -55,6 +55,7 @@ import ProfessionalCV from './components/ProfessionalCV';
 import DailyEmailSettings from './components/DailyEmailSettings';
 import DailyEmailAdmin from './components/DailyEmailAdmin';
 import DiagnosticView from './components/DiagnosticView';
+import PublicPricing from './components/PublicPricing';
 import DiagnosticAdmin from './components/DiagnosticAdmin';
 
 if (typeof window !== 'undefined' && window.location.hostname === 'yingoh.vercel.app') {
@@ -478,19 +479,23 @@ function PublicLanding({ isPasswordRecovery }) {
           <img src="/nursefaculty-mark.png" alt="" />
           <span><strong>NurseFaculty</strong><small>Learn. Practice. Grow.</small></span>
         </a>
-        <a className="public-signin-link" href="#signin" onClick={() => setRequested({ mode: 'signin' })}>Sign in</a>
+        <nav className="public-header-links">
+          <a className="public-nav-link" href="#pricing">Pricing</a>
+          <a className="public-signin-link" href="#signin" onClick={() => setRequested({ mode: 'signin' })}>Sign in</a>
+        </nav>
       </header>
 
       <section className="public-hero" id="top">
         <div className="public-hero-copy">
-          <span className="public-kicker"><Sparkles size={15} /> Built for international nurses</span>
-          <h1>From NCLEX confidence to lifelong nursing growth.</h1>
+          <span className="public-kicker"><Sparkles size={15} /> From exam preparation to lifelong growth</span>
+          <h1>NCLEX practice built for internationally trained nurses.</h1>
           <p>Prepare for NCLEX with questions, rationales and guided practice. Continue your learning journey with clinical education, CPD records and professional development.</p>
           <div className="public-hero-actions">
             <a className="public-primary-link" href="#signin" onClick={() => setRequested({ mode: 'signup' })}>Start studying</a>
             <a className="public-secondary-link" href="#why-nursefaculty">Explore NurseFaculty</a>
           </div>
           <div className="public-trust-row">
+            <span><CheckCircle2 size={16} /> 7,000+ practice questions</span>
             <span><CheckCircle2 size={16} /> NGN practice</span>
             <span><CheckCircle2 size={16} /> Adaptive study plans</span>
             <span><CheckCircle2 size={16} /> Clear rationales</span>
@@ -511,6 +516,25 @@ function PublicLanding({ isPasswordRecovery }) {
         </div>
       </section>
 
+      <section className="public-sample" aria-labelledby="sample-heading">
+        <div>
+          <span className="eyebrow">See how practice works</span>
+          <h2 id="sample-heading">Every answer comes with the reason</h2>
+          <p>Choose an answer, then learn why it is right and why the others are not.</p>
+        </div>
+        <figure className="public-sample-card">
+          <figcaption>Sample question</figcaption>
+          <p className="public-sample-stem">An alert client with diabetes is shaky and sweating. The capillary glucose is 54 mg/dL and the client can swallow. What should the nurse do first?</p>
+          <ul>
+            <li className="correct">A. Give 15 g of a fast-acting carbohydrate<CheckCircle2 size={17} aria-label="Correct answer" /></li>
+            <li>B. Give the scheduled insulin</li>
+            <li>C. Recheck the glucose in one hour</li>
+            <li>D. Offer a high-protein snack only</li>
+          </ul>
+          <p className="public-sample-why"><strong>Why A:</strong> the client is hypoglycaemic and able to swallow, so fast-acting sugar by mouth raises glucose quickest. Recheck in about 15 minutes. Insulin would lower it further, waiting an hour is unsafe, and protein alone acts too slowly.</p>
+        </figure>
+      </section>
+
       <section className="public-features" id="why-nursefaculty">
         <div className="public-section-heading">
           <span className="eyebrow">More than a question bank</span>
@@ -519,17 +543,17 @@ function PublicLanding({ isPasswordRecovery }) {
         </div>
         <div className="public-feature-grid">
           {[
-            [Brain, 'Study Coach', 'Understand why each option is right or wrong, with memory cues and clinical reasoning.'],
             [Target, 'NGN + CAT practice', 'Build clinical judgment with modern item types and realistic adaptive exams.'],
+            [Brain, 'Study Coach', 'Understand why each option is right or wrong, with memory cues and clinical reasoning.'],
             [BarChart3, 'Readiness insights', 'See strengths, weak areas, timing, and progress without false pass guarantees.'],
-            [CalendarDays, 'Adaptive planning', 'Convert your exam date and performance into focused daily study goals.'],
-            [BookOpen, 'High-yield library', 'Review labs, pharmacology, isolation, ECG, ABG, maternity, and delegation.'],
-            [Users, 'Human support', 'Add live classes, mentorship, and international nurse guidance when you need it.'],
           ].map(([Icon, title, text]) => (
             <article key={title}><span><Icon size={21} /></span><h3>{title}</h3><p>{text}</p></article>
           ))}
         </div>
+        <p className="public-feature-more">Also included, depending on your plan: a daily study planner, a high-yield library, and live classes when they are scheduled.</p>
       </section>
+
+      <PublicPricing onChoose={() => setRequested({ mode: 'signup' })} />
 
       <section className="public-auth-section" id="signin">
         <div className="public-auth-intro">
@@ -543,7 +567,7 @@ function PublicLanding({ isPasswordRecovery }) {
       <footer className="public-footer">
         <div className="public-brand">
           <img src="/nursefaculty-mark.png" alt="" />
-          <span><strong>NurseFaculty</strong><small>Learn. Practice. Pass.</small></span>
+          <span><strong>NurseFaculty</strong><small>Learn. Practice. Grow.</small></span>
         </div>
         <div className="signature-block">
           <p>Personalized NCLEX coaching for thoughtful, confident nursing practice.</p>

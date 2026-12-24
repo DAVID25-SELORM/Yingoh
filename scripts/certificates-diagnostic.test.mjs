@@ -109,6 +109,11 @@ test('badges, certificates and the diagnostic form builder', { timeout: 900000 }
     // after a revocation the corrected certificate can be issued
     assert.match(await issue(INSTRUCTOR, STUDENT, COURSE, { grade: 'Distinction' }), /^[0-9a-f-]{36}$/);
 
+    // ---- public plan prices ----
+    const prices = await sql(`set role anon; select string_agg(name || '=' || price_usd::int, ', ') from public.public_plans();`, 'fresh');
+    assert.match(prices, /Explorer Pass=0, 30-Day Pass=19, 90-Day Success Plan=49, 180-Day Master Plan=79, 365-Day Faculty Pass=129/);
+    await assert.rejects(sql(`set role anon; select * from public.payment_plans;`, 'fresh'), /permission denied/, 'the plan table itself stays closed');
+
     // ---- earlier daily questions are closed ----
     const ids = (await sql(`select id from questions where status='published' and question_type='mcq' order by id limit 2;`, 'fresh')).split('\n');
     const delivery = (offset, question) => sql(`insert into daily_question_deliveries(user_id,question_id,scheduled_date,timezone,status,scheduled_for)
