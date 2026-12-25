@@ -53,6 +53,7 @@ import CertificateVerification from './components/CertificateVerification';
 import LearningDashboard from './components/LearningDashboard';
 import ProfessionalCV from './components/ProfessionalCV';
 import ProfessionalPassport from './components/ProfessionalPassport';
+import SharedPassport from './components/SharedPassport';
 import DailyEmailSettings from './components/DailyEmailSettings';
 import DailyEmailAdmin from './components/DailyEmailAdmin';
 import DiagnosticView from './components/DiagnosticView';
@@ -647,7 +648,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (window.location.hash.startsWith('#/VerifyCertificate')) return;
+    if (/^#\/(VerifyCertificate|SharedPassport)/.test(window.location.hash)) return;
     if (!VALID_VIEW_KEYS.has(activeView)) return;
     window.localStorage.setItem(ACTIVE_VIEW_STORAGE_KEY, activeView);
     const hash = `#/${encodeURIComponent(activeView)}`;
@@ -749,6 +750,9 @@ function App() {
   const legalType = new URLSearchParams(window.location.search).get('legal');
   if (window.location.hash.startsWith('#/VerifyCertificate')) {
     return <CertificateVerification initialCode={decodeURIComponent(window.location.hash.split('/')[2] || '')} />;
+  }
+  if (window.location.hash.startsWith('#/SharedPassport/')) {
+    return <SharedPassport token={window.location.hash.split('/')[2] || ''} />;
   }
   if (['terms', 'refund', 'privacy', 'cookie'].includes(legalType)) {
     return <LegalDocumentView type={legalType} />;

@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Award, Bell, Briefcase, Download, GraduationCap, Lock, Pencil, Plus, ScrollText, Trash2 } from 'lucide-react';
+import { ArrowLeft, Award, Bell, Briefcase, Download, GraduationCap, Lock, Pencil, Plus, ScrollText, Share2, Trash2 } from 'lucide-react';
 import { learningRequest as request } from '../services/lifelong';
 import PassportExport from './PassportExport';
+import PassportShare from './PassportShare';
 
 const text = (key, label, extra = {}) => ({ key, label, type: 'text', max: 160, ...extra });
 const date = (key, label) => ({ key, label, type: 'date' });
@@ -160,6 +161,10 @@ export default function ProfessionalPassport({ session, onNavigate }) {
     return <PassportExport name={name} email={session.user.email} data={data} onBack={cancel} />;
   }
 
+  if (editing?.kind === 'share') {
+    return <PassportShare userId={userId} data={data} onBack={cancel} />;
+  }
+
   if (editing?.kind === 'profile') {
     return (
       <RecordForm
@@ -206,6 +211,7 @@ export default function ProfessionalPassport({ session, onNavigate }) {
         <h1>Professional Passport</h1>
         <p><Lock size={13} /> Your Passport is private. It is your own record, not a licence issued by a regulator.</p>
         <button className="ghost-btn pp-export-btn" onClick={() => setEditing({ kind: 'export' })}><Download size={15} /> Export to PDF</button>
+        <button className="ghost-btn pp-export-btn" onClick={() => setEditing({ kind: 'share' })}><Share2 size={15} /> Share link</button>
       </div>
       {error && <p role="alert" className="pp-error">{error}</p>}
 

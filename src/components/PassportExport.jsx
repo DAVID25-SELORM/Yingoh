@@ -20,7 +20,7 @@ function Entry({ title, lines, source, when }) {
 }
 
 // Each section is offered only when there is something to print.
-function sections({ profile, records, certificates, cpdHours, cpdSelfReported }, chosen) {
+export function sections({ profile, records, certificates, cpdHours, cpdSelfReported }, chosen) {
   const join = (...parts) => parts.filter(Boolean).join(', ');
   return [
     ['summary', 'Professional summary', profile.summary ? 1 : 0, () => <p className="pp-about">{profile.summary}</p>],
@@ -52,20 +52,10 @@ function sections({ profile, records, certificates, cpdHours, cpdSelfReported },
   ].filter(([, , count]) => count);
 }
 
-export default function PassportExport({ name, email, data, onBack }) {
-  const [chosen, setChosen] = useState({ summary: true, registration: true, qualification: true, employment: true, training: true, cpd: true, numbers: false, email: false });
-  const toggle = (key) => () => setChosen((current) => ({ ...current, [key]: !current[key] }));
-  const available = sections(data, chosen);
-  const { profile, records } = data;
-
-  // The browser uses the page title as the suggested PDF file name.
-  useEffect(() => {
-    const previous = document.title;
-    document.title = `${name || 'My'} - Professional Passport`;
-    return () => { document.title = previous; };
-  }, [name]);
-
-  const sheet = (
+// The printed page and the shared link show the same sheet; children are the footer note.
+export function PassportSheet({ name, email, data, chosen, children }) {
+  const { profile } = data;
+  return (
     <article className="pp-sheet">
       <header>
         <div>
@@ -75,17 +65,35 @@ export default function PassportExport({ name, email, data, onBack }) {
         </div>
         <div className="pp-mark"><img src="/nursefaculty-mark.png" alt="" /><span>Professional Passport</span></div>
       </header>
-      {available.filter(([key]) => chosen[key]).map(([key, title, , body]) => (
+      {sections(data, chosen).filter(([key]) => chosen[key]).map(([key, title, , body]) => (
         <section key={key}>
           {key !== 'summary' && <h4>{title}</h4>}
           {body()}
         </section>
       ))}
-      <footer>
-        Prepared by the nurse on {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} from their own NurseFaculty records.
-        This is not a licence or a verification from any regulator. Check licences with the issuing body.
-      </footer>
+      <footer>{children}</footer>
     </article>
+  );
+}
+
+export default function PassportExport({ name, email, data, onBack }) {
+  const [chosen, setChosen] = useState({ summary: true, registration: true, qualification: true, employment: true, training: true, cpd: true, numbers: false, email: false });
+  const toggle = (key) => () => setChosen((current) => ({ ...current, [key]: !current[key] }));
+  const available = sections(data, chosen);
+  const { records } = data;
+
+  // The browser uses the page title as the suggested PDF file name.
+  useEffect(() => {
+    const previous = document.title;
+    document.title = `${name || 'My'} - Professional Passport`;
+    return () => { document.title = previous; };
+  }, [name]);
+
+  const sheet = (
+    <PassportSheet name={name} email={email} data={data} chosen={chosen}>
+      Prepared by the nurse on {new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })} from their own NurseFaculty records.
+      This is not a licence or a verification from any regulator. Check licences with the issuing body.
+    </PassportSheet>
   );
 
   const option = (key, label, note) => (

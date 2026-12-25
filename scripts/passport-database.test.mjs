@@ -90,6 +90,48 @@ test('Passport records are private and expiry reminders are queued', { timeout: 
     await as(STUDENT, `update passport_profiles set reminders_enabled=false; insert into passport_trainings(name,expiry_date) values('Muted',current_date+30);`);
     await sql('select public.queue_learning_reminders();', 'fresh');
     assert.doesNotMatch(await reminders(), /Muted/);
+
+    // Share links
+    const anon = statement => sql(`set role anon; ${statement}`, 'fresh');
+    const view = async token => JSON.parse(await anon(`select public.view_shared_passport('${token}');`) || 'null');
+    const create = (who, sections, { numbers = false, email = false, days = 30 } = {}) =>
+      as(who, `select public.create_passport_share('Hospital', array[${sections.map(s => `'${s}'`).join(',')}]::text[], ${numbers}, ${email}, ${days});`);
+
+    const token = await create(STUDENT, ['registration', 'qualification']);
+    assert.match(token, /^[a-f0-9]{48}$/);
+    assert.equal(await sql(`select count(*) from passport_share_links where token_hash='${token}';`, 'fresh'), '0', 'only a hash is stored');
+    const shared = await view(token);
+    assert.equal(shared.name, 'Ama');
+    assert.equal(shared.registration.length, 2);
+    assert.equal(shared.qualification[0].title, 'BSc Nursing');
+    assert.doesNotMatch(JSON.stringify(shared), /SECRET-1|@x\.com|Staff Nurse|Life support/, 'nothing that was not chosen');
+    for (const key of ['email', 'summary', 'employment', 'training', 'certificates', 'cpd_hours']) assert.ok(!(key in shared), key);
+
+    const full = await view(await create(STUDENT, ['summary', 'registration', 'employment', 'training', 'cpd'], { numbers: true, email: true, days: 7 }));
+    assert.match(JSON.stringify(full), /SECRET-1/);
+    assert.equal(full.email, `${STUDENT.slice(-4)}@x.com`);
+    assert.equal(full.employment[0].role, 'Staff Nurse');
+    assert.equal(full.cpd_hours, 0);
+
+    const mine = () => as(STUDENT, `select string_agg(open_count::text, ',' order by created_at) from passport_share_links;`);
+    assert.equal(await mine(), '1,1');
+    for (const other of [STUDENT2, ADMIN, SUPER]) assert.equal(await as(other, 'select count(*) from passport_share_links;'), '0');
+    await assert.rejects(anon('select * from passport_share_links;'), /permission denied/);
+    await assert.rejects(anon(`select public.create_passport_share('x', array['summary'], false, false, 7);`), /permission denied/);
+    await assert.rejects(as(STUDENT, `update passport_share_links set expires_at=now()+interval '10 years';`), /permission denied/);
+    await assert.rejects(create(STUDENT, ['summary'], { days: 3650 }), /Choose 7, 30 or 90 days/);
+    await assert.rejects(create(STUDENT, []), /check constraint/);
+    await assert.rejects(create(STUDENT, ['passwords']), /check constraint/);
+
+    assert.equal(await view('0'.repeat(48)), null);
+    const id = await sql(`select id from passport_share_links order by created_at limit 1;`, 'fresh');
+    await as(STUDENT2, `select public.revoke_passport_share('${id}');`);
+    assert.notEqual(await view(token), null, 'only the owner can turn a link off');
+    await as(STUDENT, `select public.revoke_passport_share('${id}');`);
+    assert.equal(await view(token), null);
+    const ended = await create(STUDENT, ['summary']);
+    await sql(`update passport_share_links set expires_at=now()-interval '1 second' where revoked_at is null;`, 'fresh');
+    assert.equal(await view(ended), null);
   } finally {
     if (container) await docker(['rm', '--force', container]).catch(() => {});
   }

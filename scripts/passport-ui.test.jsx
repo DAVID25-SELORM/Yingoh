@@ -4,12 +4,12 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
-const store = vi.hoisted(() => ({ tables: {}, writes: [] }));
+const store = vi.hoisted(() => ({ tables: {}, writes: [], shared: null }));
 vi.mock('../src/services/lifelong', () => ({
   learningRequest: async (query) => {
     const db = { from: (table) => {
       const rows = () => store.tables[table] ?? [];
-      const read = { eq: () => read, maybeSingle: () => rows()[0] ?? null, then: (done) => done(rows()) };
+      const read = { eq: () => read, order: () => read, maybeSingle: () => rows()[0] ?? null, then: (done) => done(rows()) };
       return {
         select: () => read,
         insert: (row) => { store.writes.push(['insert', table, row]); store.tables[table] = [...rows(), { id: 'new', ...row }]; return null; },
@@ -17,17 +17,24 @@ vi.mock('../src/services/lifelong', () => ({
         update: (row) => ({ eq: (_, id) => { store.writes.push(['update', table, id, row]); return null; } }),
         delete: () => ({ eq: (_, id) => { store.writes.push(['delete', table, id]); store.tables[table] = rows().filter((r) => r.id !== id); return null; } }),
       };
+    },
+    rpc: (name, args) => {
+      store.writes.push([name, args]);
+      if (name === 'create_passport_share') { store.tables.passport_share_links = [{ id: 's1', label: args.p_label, sections: args.p_sections, expires_at: '2999-01-01', open_count: 0 }]; return 'abc123'; }
+      if (name === 'revoke_passport_share') { store.tables.passport_share_links = [{ ...store.tables.passport_share_links[0], revoked_at: '2026-01-01' }]; return null; }
+      return store.shared;
     } };
     return query(db);
   },
 }));
 import ProfessionalPassport from '../src/components/ProfessionalPassport';
+import SharedPassport from '../src/components/SharedPassport';
 
 const session = { user: { id: 'u1', email: 'ama@x.com', user_metadata: { full_name: 'Ama Mensah' } } };
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const open = () => render(<ProfessionalPassport session={session} onNavigate={() => {}} />);
 
-beforeEach(() => { store.tables = {}; store.writes = []; });
+beforeEach(() => { store.tables = {}; store.writes = []; store.shared = null; });
 afterEach(cleanup);
 
 describe('professional passport', () => {
@@ -97,5 +104,31 @@ describe('professional passport', () => {
     expect(print).toHaveBeenCalled();
     fireEvent.click(screen.getByText('Back to Passport'));
     expect(document.querySelector('.pp-print')).toBeNull();
+  });
+
+  it('creates a share link with private details off, then turns it off', async () => {
+    store.tables.passport_registrations = [{ id: 'r1', regulator: 'Council', registration_number: 'AB-99' }];
+    open();
+    fireEvent.click(await screen.findByText('Share link'));
+    fireEvent.change(screen.getByLabelText(/Who is it for/), { target: { value: 'St. Luke' } });
+    fireEvent.click(screen.getByLabelText('7 days'));
+    fireEvent.click(screen.getByText('Create link'));
+    expect((await screen.findByLabelText('Share link')).value).toMatch(/#\/SharedPassport\/abc123$/);
+    expect(store.writes[0]).toEqual(['create_passport_share', { p_label: 'St. Luke', p_sections: ['registration'], p_show_numbers: false, p_show_email: false, p_days: 7 }]);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(await screen.findByText('Turn off'));
+    await screen.findByText('Off');
+    expect(screen.queryByText('Turn off')).toBeNull();
+  });
+
+  it('shows a shared Passport, or says the link is gone', async () => {
+    store.shared = { name: 'Ama Mensah', sections: ['qualification'], expires_at: '2999-01-01T00:00:00Z', qualification: [{ id: 'q1', title: 'BSc Nursing' }] };
+    render(<SharedPassport token="t" />);
+    await screen.findByText('BSc Nursing');
+    expect(screen.queryByText('Registration and licence')).toBeNull();
+    cleanup();
+    store.shared = null;
+    render(<SharedPassport token="t" />);
+    await screen.findByText('This link is no longer available');
   });
 });

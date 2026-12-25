@@ -1740,3 +1740,29 @@ input, select, textarea { font: inherit; }
   .pp-print h4 { break-after: avoid; }
 }
 @page passport { margin: 16mm; }
+
+/* ─── Passport share links ───────────────────────── */
+.pp-share { display: flex; gap: 20px; align-items: flex-start; }
+.pp-share > * { flex: 1; min-width: 0; max-width: 360px; }
+.pp-share .pp-choices { width: auto; }
+.pp-ready { border-color: #146c5f; }
+.pp-link { display: flex; gap: 10px; margin: 8px 0; }
+.pp-link input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid #cfdedb; border-radius: 9px; }
+.pp-field { display: grid; gap: 6px; font-weight: 600; font-size: 0.9rem; }
+.pp-field input { padding: 9px 12px; border: 1px solid #cfdedb; border-radius: 9px; font: inherit; font-weight: 400; }
+.pp-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; padding: 0; border: 0; }
+.pp-days legend { margin-bottom: 8px; font-weight: 600; font-size: 0.9rem; }
+.pp-days label { display: flex; gap: 6px; align-items: center; padding: 6px 14px; border: 1px solid #cfdedb; border-radius: 20px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
+.pp-days label:has(input:checked) { border-color: #146c5f; background: #e2f2ee; color: #146c5f; }
+.pp-shared { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid #edf2f1; }
+.pp-shared .sd-label { display: block; }
+.pp-public { min-height: 100vh; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 28px 12px; background: #f3f7f6; }
+.pp-public .pp-sheet { min-height: 0; border-radius: 14px; border: 1px solid #dfe9e7; }
+.pp-public .pp-sheet footer { margin-top: 20px; }
+.pp-gone { max-width: 360px; text-align: center; }
+@media (max-width: 700px) {
+  .pp-share { flex-direction: column; align-items: stretch; }
+  .pp-share > * { max-width: none; }
+  .pp-link { flex-direction: column; }
+}
+.pp-ready, .pp-share + .sd-card { max-width: 740px; }
