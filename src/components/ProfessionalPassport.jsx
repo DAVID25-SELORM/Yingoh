@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowLeft, Award, Bell, Briefcase, GraduationCap, Lock, Pencil, Plus, ScrollText, Trash2 } from 'lucide-react';
+import { ArrowLeft, Award, Bell, Briefcase, Download, GraduationCap, Lock, Pencil, Plus, ScrollText, Trash2 } from 'lucide-react';
 import { learningRequest as request } from '../services/lifelong';
+import PassportExport from './PassportExport';
 
 const text = (key, label, extra = {}) => ({ key, label, type: 'text', max: 160, ...extra });
 const date = (key, label) => ({ key, label, type: 'date' });
@@ -128,13 +129,14 @@ export default function ProfessionalPassport({ session, onNavigate }) {
     const [profile, certificates, cpd, ...lists] = await Promise.all([
       request((db) => db.from('passport_profiles').select('*').eq('user_id', userId).maybeSingle()),
       mine('user_certificates', 'id,title,category,issued_at,status'),
-      mine('cpd_records', 'hours,completed_on'),
+      mine('cpd_records', 'hours,completed_on,source'),
       ...Object.values(KINDS).map((kind) => mine(kind.table)),
     ]);
     setData({
       profile: profile ?? {},
       certificates: (certificates ?? []).filter((c) => c.status === 'active' && c.category !== 'achievement'),
       cpdHours: (cpd ?? []).filter((r) => r.completed_on?.startsWith(String(year))).reduce((sum, r) => sum + Number(r.hours || 0), 0),
+      cpdSelfReported: (cpd ?? []).some((r) => r.completed_on?.startsWith(String(year)) && r.source === 'external'),
       records: Object.fromEntries(Object.keys(KINDS).map((key, i) => [key, lists[i] ?? []])),
     });
   }, [userId]);
@@ -153,6 +155,10 @@ export default function ProfessionalPassport({ session, onNavigate }) {
   const { profile, records, certificates, cpdHours } = data;
   const name = profile.display_name || session.user.user_metadata?.full_name || '';
   const cancel = () => { setError(''); setEditing(null); };
+
+  if (editing?.kind === 'export') {
+    return <PassportExport name={name} email={session.user.email} data={data} onBack={cancel} />;
+  }
 
   if (editing?.kind === 'profile') {
     return (
@@ -199,6 +205,7 @@ export default function ProfessionalPassport({ session, onNavigate }) {
       <div className="sd-greeting">
         <h1>Professional Passport</h1>
         <p><Lock size={13} /> Your Passport is private. It is your own record, not a licence issued by a regulator.</p>
+        <button className="ghost-btn pp-export-btn" onClick={() => setEditing({ kind: 'export' })}><Download size={15} /> Export to PDF</button>
       </div>
       {error && <p role="alert" className="pp-error">{error}</p>}
 

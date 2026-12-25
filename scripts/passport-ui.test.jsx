@@ -23,7 +23,7 @@ vi.mock('../src/services/lifelong', () => ({
 }));
 import ProfessionalPassport from '../src/components/ProfessionalPassport';
 
-const session = { user: { id: 'u1', user_metadata: { full_name: 'Ama Mensah' } } };
+const session = { user: { id: 'u1', email: 'ama@x.com', user_metadata: { full_name: 'Ama Mensah' } } };
 const inDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const open = () => render(<ProfessionalPassport session={session} onNavigate={() => {}} />);
 
@@ -72,5 +72,30 @@ describe('professional passport', () => {
     confirm.mockReturnValue(true);
     fireEvent.click(screen.getByText('Delete'));
     await screen.findByText('Your nursing degrees and diplomas.');
+  });
+
+  it('exports chosen sections and leaves private details out by default', async () => {
+    store.tables.passport_registrations = [{ id: 'r1', regulator: 'Council', category: 'Nurse', registration_number: 'AB-99' }];
+    store.tables.passport_qualifications = [{ id: 'q1', title: 'BSc Nursing' }];
+    const print = vi.fn(); window.print = print;
+    open();
+    fireEvent.click(await screen.findByText('Export to PDF'));
+    const page = () => document.querySelector('.pp-print').textContent;
+    expect(page()).toContain('BSc Nursing');
+    expect(page()).toContain('not a licence or a verification');
+    expect(page()).not.toContain('AB-99');
+    expect(page()).not.toContain('ama@x.com');
+    expect(screen.queryByLabelText('Work experience')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Registration numbers'));
+    fireEvent.click(screen.getByLabelText('Email address'));
+    fireEvent.click(screen.getByLabelText('Qualifications'));
+    expect(page()).toContain('AB-99');
+    expect(page()).toContain('ama@x.com');
+    expect(page()).not.toContain('BSc Nursing');
+    expect(document.title).toBe('Ama Mensah - Professional Passport');
+    fireEvent.click(screen.getByText('Save as PDF'));
+    expect(print).toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Back to Passport'));
+    expect(document.querySelector('.pp-print')).toBeNull();
   });
 });
